@@ -473,9 +473,6 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         }
     }
 
-    fun getTextBeforeCursor(): String =
-        currentInputConnection?.getTextBeforeCursor(8_000, 0)?.toString().orEmpty()
-
     fun previewVoiceText(text: String) {
         updateComposingText(
             if (text.isEmpty()) FormattedText.Empty

@@ -126,31 +126,26 @@ class VoiceInputController(
         committed: AtomicBoolean,
         targetLanguage: String
     ) = scope.launch {
-        val context = service.getTextBeforeCursor()
-        var alreadyInput = ""
         var localSession = false
         try {
             localSession = withContext(Dispatchers.IO) {
-                client.beginLocalSession(context, VoiceInputPreferences.hotwords(), targetLanguage)
+                client.beginLocalSession(VoiceInputPreferences.hotwords(), targetLanguage)
             }
             for (audio in recording.segments) {
                 try {
                     val rawText = transcribe(
                         audio,
-                        context,
-                        alreadyInput,
                         currentGeneration,
                         targetLanguage,
                         localSession
                     )
                     val text = VoiceTranscriptionNormalizer.normalize(rawText)
                     if (localSession) {
-                        withContext(Dispatchers.IO) { client.commitLocalTranscript(text) }
+                        withContext(Dispatchers.IO) { client.finishLocalChunk() }
                     }
                     if (currentGeneration == generation && text.isNotBlank()) {
                         service.commitText(text)
                         previewText = ""
-                        alreadyInput += text
                         committed.set(true)
                         Timber.d("Voice segment committed: file=%s text=%s", audio.absolutePath, text)
                     }
@@ -176,8 +171,6 @@ class VoiceInputController(
 
     private suspend fun transcribe(
         audio: File,
-        context: String,
-        alreadyInput: String,
         currentGeneration: Long,
         targetLanguage: String,
         localSession: Boolean
@@ -201,8 +194,6 @@ class VoiceInputController(
             withContext(Dispatchers.IO) {
                 client.transcribe(
                     audio,
-                    context,
-                    alreadyInput,
                     VoiceInputPreferences.hotwords(),
                     targetLanguage,
                     localSession

@@ -59,40 +59,37 @@ object LocalMnnEngine {
         -> "打电话，问要不要伞。"
     """.trimIndent()
 
-    internal fun contextMessage(context: String, hotwords: List<String>, targetLanguage: String) = buildString {
+    internal fun hotwordsMessage(hotwords: List<String>, targetLanguage: String) = buildString {
         if (targetLanguage.startsWith("zh")) {
             append("用户词: ")
             append(hotwords.joinToString(", "))
-            append("\n上下文：")
         } else {
             append("User words: ")
             append(hotwords.joinToString(", "))
-            append("\nContext: ")
         }
-        append(context.takeLast(MaxContextChars))
     }
 
     internal fun audioMessage(audioPath: String, targetLanguage: String) =
         (if (targetLanguage.startsWith("zh")) "音频：" else "Audio: ") +
             "<audio>$audioPath</audio>"
 
-    fun beginSession(context: String, hotwords: List<String>, targetLanguage: String) {
+    fun beginSession(hotwords: List<String>, targetLanguage: String) {
         check(isReady()) { "The local MNN model is not installed" }
-        val contextMessage = contextMessage(context, hotwords, targetLanguage)
+        val hotwordsMessage = hotwordsMessage(hotwords, targetLanguage)
         val systemPrompt = systemPrompt()
-        Timber.d("MNN begin session request: system=%s context=%s", systemPrompt, contextMessage)
+        Timber.d("MNN begin session request: system=%s hotwords=%s", systemPrompt, hotwordsMessage)
         beginSessionNative(
             LocalVoiceModel.configFile().absolutePath,
             systemPrompt,
-            contextMessage
+            hotwordsMessage
         )
         Timber.d("MNN begin session response: ready")
     }
 
-    fun commitTranscript(transcript: String) {
-        Timber.d("MNN commit transcript request: transcript=%s", transcript)
-        commitTranscriptNative(transcript)
-        Timber.d("MNN commit transcript response: committed")
+    fun finishChunk() {
+        Timber.d("MNN finish chunk request")
+        finishChunkNative()
+        Timber.d("MNN finish chunk response: finished")
     }
 
     fun endSession() {
@@ -122,12 +119,10 @@ object LocalMnnEngine {
     }
 
     private external fun prewarmNative(configPath: String, systemPrompt: String)
-    private external fun beginSessionNative(configPath: String, systemPrompt: String, contextMessage: String)
-    private external fun commitTranscriptNative(transcript: String)
+    private external fun beginSessionNative(configPath: String, systemPrompt: String, hotwordsMessage: String)
+    private external fun finishChunkNative()
     private external fun endSessionNative()
     private external fun unloadNative()
-
-    private const val MaxContextChars = 200
 }
 
 object LocalVoiceModel {

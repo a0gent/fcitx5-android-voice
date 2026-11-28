@@ -12,15 +12,18 @@ upstream keyboard and input engines intact.
 
 The remote provider is selected from the device time zone: China time zones use
 Zhipu `glm-asr-2512`; other time zones use OpenAI `gpt-audio-1.5`. Each request
-contains the WAV recording, up to 8,000 characters before the cursor, and the
-configured hotwords.
+contains the current WAV segment and configured hotwords. Editor text and previous
+transcripts are not included in transcription requests.
 
 Local inference is enabled by default when the model is installed. Tap the local
 model entry in Voice input settings to resume-download the 2.55 GiB input-only
 subset of `taobao-mnn/Qwen2.5-Omni-3B-MNN`, pinned to model revision
 `00dc2e9131a4bb325b43a47f4210dd6450116687`. MNN receives the original WAV in an
-`<audio>` prompt together with the same editor context and hotwords. If the model
-is absent, the app falls back to the regional remote provider.
+`<audio>` prompt together with the configured hotwords and fixed transcription
+instructions. Audio segments share a local session and retain audio history, but
+assistant turns are closed without storing transcript text. The fixed prompt and
+audio history reuse the KV cache. If the model is absent, the app falls back to the
+regional remote provider.
 
 API keys remain in Android app preferences. Audio is written to the app cache,
 deleted after transcription, and is sent only to the selected engine.

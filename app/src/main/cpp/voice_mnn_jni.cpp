@@ -152,7 +152,7 @@ Java_org_fcitx_fcitx5_android_input_voice_LocalMnnEngine_prewarmNative(
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_fcitx_fcitx5_android_input_voice_LocalMnnEngine_beginSessionNative(
-        JNIEnv* env, jobject, jstring config_path, jstring system_prompt, jstring context_message) {
+        JNIEnv* env, jobject, jstring config_path, jstring system_prompt, jstring hotwords_message) {
     try {
         std::lock_guard<std::mutex> lock(engine_mutex);
         endChatSession();
@@ -162,9 +162,9 @@ Java_org_fcitx_fcitx5_android_input_voice_LocalMnnEngine_beginSessionNative(
             throw std::runtime_error("MNN could not begin the transcription chat session");
         }
         chat_messages.emplace_back("system", systemPrompt);
-        chat_messages.emplace_back("user", fromJString(env, context_message));
+        chat_messages.emplace_back("user", fromJString(env, hotwords_message));
         chat_session_active = true;
-        __android_log_print(ANDROID_LOG_DEBUG, "fcitx5", "MNN chat session started: context=%s",
+        __android_log_print(ANDROID_LOG_DEBUG, "fcitx5", "MNN chat session started: hotwords=%s",
                             chat_messages.back().second.c_str());
     } catch (const std::exception& error) {
         endChatSession();
@@ -216,16 +216,16 @@ Java_org_fcitx_fcitx5_android_input_voice_LocalMnnEngine_transcribeNative(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_org_fcitx_fcitx5_android_input_voice_LocalMnnEngine_commitTranscriptNative(
-        JNIEnv* env, jobject, jstring transcript) {
+Java_org_fcitx_fcitx5_android_input_voice_LocalMnnEngine_finishChunkNative(
+        JNIEnv* env, jobject) {
     try {
         std::lock_guard<std::mutex> lock(engine_mutex);
         if (!engine || !chat_session_active) {
             throw std::runtime_error("MNN transcription chat session is not active");
         }
-        chat_messages.emplace_back("assistant", fromJString(env, transcript));
-        __android_log_print(ANDROID_LOG_DEBUG, "fcitx5", "MNN chat assistant message: %s",
-                            chat_messages.back().second.c_str());
+        // Close the assistant turn without feeding generated text into the next chunk.
+        chat_messages.emplace_back("assistant", "");
+        __android_log_print(ANDROID_LOG_DEBUG, "fcitx5", "MNN chat chunk finished");
     } catch (const std::exception& error) {
         throwIllegalState(env, error.what());
     }

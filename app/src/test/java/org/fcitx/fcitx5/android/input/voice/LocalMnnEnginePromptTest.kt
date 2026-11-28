@@ -25,8 +25,8 @@ class LocalMnnEnginePromptTest {
     @Test
     fun buildsEnglishMessages() {
         assertEquals(
-            "User words: OpenAI, Fcitx\nContext: preceding text",
-            LocalMnnEngine.contextMessage("preceding text", listOf("OpenAI", "Fcitx"), "en")
+            "User words: OpenAI, Fcitx",
+            LocalMnnEngine.hotwordsMessage(listOf("OpenAI", "Fcitx"), "en")
         )
         assertEquals(
             "Audio: <audio>/tmp/voice.wav</audio>",
@@ -37,8 +37,8 @@ class LocalMnnEnginePromptTest {
     @Test
     fun buildsChineseMessages() {
         assertEquals(
-            "用户词: OpenAI, Fcitx\n上下文：前文",
-            LocalMnnEngine.contextMessage("前文", listOf("OpenAI", "Fcitx"), "zh_CN")
+            "用户词: OpenAI, Fcitx",
+            LocalMnnEngine.hotwordsMessage(listOf("OpenAI", "Fcitx"), "zh_CN")
         )
         assertEquals(
             "音频：<audio>/tmp/voice.wav</audio>",

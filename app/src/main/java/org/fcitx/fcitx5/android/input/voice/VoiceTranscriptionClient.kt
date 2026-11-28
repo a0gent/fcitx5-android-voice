@@ -24,20 +24,18 @@ import java.util.TimeZone
 import java.util.UUID
 
 class VoiceTranscriptionClient {
-    fun beginLocalSession(context: String, hotwords: List<String>, targetLanguage: String): Boolean {
+    fun beginLocalSession(hotwords: List<String>, targetLanguage: String): Boolean {
         if (!VoiceInputPreferences.preferLocal() || !LocalMnnEngine.isReady()) return false
-        LocalMnnEngine.beginSession(context, hotwords, targetLanguage)
+        LocalMnnEngine.beginSession(hotwords, targetLanguage)
         return true
     }
 
-    fun commitLocalTranscript(transcript: String) = LocalMnnEngine.commitTranscript(transcript)
+    fun finishLocalChunk() = LocalMnnEngine.finishChunk()
 
     fun endLocalSession() = LocalMnnEngine.endSession()
 
     suspend fun transcribe(
         audio: File,
-        context: String,
-        alreadyInput: String,
         hotwords: List<String>,
         targetLanguage: String,
         localSession: Boolean,
@@ -46,23 +44,21 @@ class VoiceTranscriptionClient {
         if (localSession) {
             return LocalMnnEngine.transcribe(audio, targetLanguage, onPartial)
         }
-        val precedingText = context + alreadyInput
         return if (isCurrentTimeZoneChina()) {
-            transcribeWithZhipu(audio, precedingText, hotwords)
+            transcribeWithZhipu(audio, hotwords)
         } else {
-            transcribeWithOpenAI(audio, precedingText, hotwords, targetLanguage)
+            transcribeWithOpenAI(audio, hotwords, targetLanguage)
         }
     }
 
     private fun transcribeWithOpenAI(
         audio: File,
-        precedingText: String,
         hotwords: List<String>,
         targetLanguage: String
     ): String {
         val key = VoiceInputPreferences.openAIKey()
         require(key.isNotEmpty()) { "OpenAI API key is not configured" }
-        val prompt = transcriptionPrompt(precedingText, hotwords, targetLanguage)
+        val prompt = transcriptionPrompt(hotwords, targetLanguage)
         val audioBase64 = Base64.encodeToString(audio.readBytes(), Base64.NO_WRAP)
         val body = buildJsonObject {
             put("model", JsonPrimitive("gpt-audio-1.5"))
@@ -100,16 +96,13 @@ class VoiceTranscriptionClient {
 
     private fun transcribeWithZhipu(
         audio: File,
-        precedingText: String,
         hotwords: List<String>
     ): String {
         val key = VoiceInputPreferences.zhipuKey()
         require(key.isNotEmpty()) { "Zhipu API key is not configured" }
         val boundary = "FcitxVoice-${UUID.randomUUID()}"
-        val prompt = precedingText.takeLast(MaxContextChars)
         Timber.d(
-            "Zhipu request: model=glm-asr-2512 prompt=%s hotwords=%s audioBytes=%d",
-            prompt,
+            "Zhipu request: model=glm-asr-2512 hotwords=%s audioBytes=%d",
             hotwords,
             audio.length()
         )
@@ -124,7 +117,6 @@ class VoiceTranscriptionClient {
                 writer.append(value).append("\r\n")
             }
             field("model", "glm-asr-2512")
-            if (prompt.isNotEmpty()) field("prompt", prompt)
             hotwords.forEach { field("hotwords", it) }
             writer.append("--$boundary\r\n")
             writer.append("Content-Disposition: form-data; name=\"file\"; filename=\"voice.wav\"\r\n")
@@ -140,18 +132,14 @@ class VoiceTranscriptionClient {
     }
 
     internal fun transcriptionPrompt(
-        precedingText: String,
         hotwords: List<String>,
         targetLanguage: String
     ): String = buildString {
-        append(contextPrompt(precedingText))
-        append("\nHotwords: ")
+        append("Hotwords: ")
         append(hotwords.joinToString(", "))
         append("\nOutput language: ")
         append(targetLanguage)
     }
-
-    internal fun contextPrompt(precedingText: String) = "Context: ${precedingText.takeLast(MaxContextChars)}"
 
     private fun postJson(endpoint: String, key: String, body: String): String {
         val connection = openConnection(endpoint, key).apply {
@@ -183,7 +171,6 @@ class VoiceTranscriptionClient {
     companion object {
         private const val OpenAIEndpoint = "https://api.openai.com/v1/chat/completions"
         private const val ZhipuEndpoint = "https://open.bigmodel.cn/api/paas/v4/audio/transcriptions"
-        private const val MaxContextChars = 200
         private val ChinaTimeZones = setOf(
             "Asia/Shanghai",
             "Asia/Chongqing",
