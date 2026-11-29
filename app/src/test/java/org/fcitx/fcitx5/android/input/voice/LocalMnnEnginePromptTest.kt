@@ -9,17 +9,7 @@ import org.junit.Test
 class LocalMnnEnginePromptTest {
     @Test
     fun buildsFixedSystemPrompt() {
-        val prompt = "Transcribe audio, output the spoken words with punctuation\n" +
-                "Examples:\n" +
-                "原样\n" +
-                "<- one plus one?\n" +
-                "-> one plus one?\n" +
-                "不完整不加句末标点\n" +
-                "<- 给妈妈\n" +
-                "-> 给妈妈\n" +
-                "完整加标点\n" +
-                "<- 打电话问要不要伞\n" +
-                "-> 打电话，问要不要伞。"
+        val prompt = "Transcribe audio, output the spoken words with punctuation"
         assertEquals(prompt, LocalMnnEngine.systemPrompt(emptyList()))
         assertEquals(
             "$prompt\nHotwords: OpenAI, GitHub",
@@ -30,28 +20,32 @@ class LocalMnnEnginePromptTest {
     @Test
     fun buildsEnglishMessages() {
         assertEquals(
-            "<audio>/tmp/voice.wav</audio>\n输出英文",
-            LocalMnnEngine.audioMessage("/tmp/voice.wav", "en_US")
+            "Output language: English\nExamples:\n<- 一加一?\n-> one plus one?",
+            LocalMnnEngine.languageMessage("en_US")
+        )
+        assertEquals(
+            "<audio>/tmp/voice.wav</audio>",
+            LocalMnnEngine.audioMessage("/tmp/voice.wav")
         )
     }
 
     @Test
     fun buildsChineseMessages() {
         assertEquals(
-            "<audio>/tmp/voice.wav</audio>\n输出中文",
-            LocalMnnEngine.audioMessage("/tmp/voice.wav", "zh_CN")
+            "Output language: 简体中文\nExamples:\n<- one plus one?\n-> 一加一?",
+            LocalMnnEngine.languageMessage("zh_CN")
         )
     }
 
     @Test
     fun preservesOtherInputMethodLanguages() {
         assertEquals(
-            "<audio>/tmp/voice.wav</audio>\n输出日语",
-            LocalMnnEngine.audioMessage("/tmp/voice.wav", "ja")
+            "Output language: 日语",
+            LocalMnnEngine.languageMessage("ja")
         )
         assertEquals(
-            "<audio>/tmp/voice.wav</audio>\n输出韩语",
-            LocalMnnEngine.audioMessage("/tmp/voice.wav", "ko")
+            "Output language: 韩语",
+            LocalMnnEngine.languageMessage("ko")
         )
     }
 }

@@ -27,11 +27,10 @@ object LocalMnnEngine {
 
     fun transcribe(
         audio: File,
-        targetLanguage: String,
         onPartial: (String) -> Unit
     ): String {
         check(isReady()) { "The local MNN model is not installed" }
-        val instruction = audioMessage(audio.absolutePath, targetLanguage)
+        val instruction = audioMessage(audio.absolutePath)
         Timber.d(
             "MNN request: config=%s audio=%s prompt=%s",
             LocalVoiceModel.configFile().absolutePath,
@@ -54,37 +53,37 @@ object LocalMnnEngine {
 
     internal fun systemPrompt(hotwords: List<String>) = """
         Transcribe audio, output the spoken words with punctuation
-        Examples:
-        原样
-        <- one plus one?
-        -> one plus one?
-        不完整不加句末标点
-        <- 给妈妈
-        -> 给妈妈
-        完整加标点
-        <- 打电话问要不要伞
-        -> 打电话，问要不要伞。
     """.trimIndent().let { prompt ->
         if (hotwords.isEmpty()) prompt else "$prompt\nHotwords: ${hotwords.joinToString(", ")}"
     }
 
-    internal fun audioMessage(audioPath: String, targetLanguage: String): String {
+    internal fun languageMessage(targetLanguage: String): String {
         val locale = Locale.forLanguageTag(targetLanguage.replace('_', '-'))
         val language = when (locale.language) {
-            "zh" -> "中文"
-            "en" -> "英文"
+            "zh" -> "简体中文"
+            "en" -> "English"
             else -> locale.getDisplayLanguage(Locale.SIMPLIFIED_CHINESE)
         }
-        return "<audio>$audioPath</audio>\n输出$language"
+        return buildString {
+            append("Output language: $language")
+            when (locale.language) {
+                "zh" -> append("\nExamples:\n<- one plus one?\n-> 一加一?")
+                "en" -> append("\nExamples:\n<- 一加一?\n-> one plus one?")
+            }
+        }
     }
 
-    fun beginSession(hotwords: List<String>) {
+    internal fun audioMessage(audioPath: String) = "<audio>$audioPath</audio>"
+
+    fun beginSession(hotwords: List<String>, targetLanguage: String) {
         check(isReady()) { "The local MNN model is not installed" }
         val systemPrompt = systemPrompt(hotwords)
-        Timber.d("MNN begin session request: system=%s", systemPrompt)
+        val languageMessage = languageMessage(targetLanguage)
+        Timber.d("MNN begin session request: system=%s language=%s", systemPrompt, languageMessage)
         beginSessionNative(
             LocalVoiceModel.configFile().absolutePath,
-            systemPrompt
+            systemPrompt,
+            languageMessage
         )
         Timber.d("MNN begin session response: ready")
     }
@@ -122,7 +121,7 @@ object LocalMnnEngine {
     }
 
     private external fun prewarmNative(configPath: String, systemPrompt: String)
-    private external fun beginSessionNative(configPath: String, systemPrompt: String)
+    private external fun beginSessionNative(configPath: String, systemPrompt: String, languageMessage: String)
     private external fun finishChunkNative()
     private external fun endSessionNative()
     private external fun unloadNative()

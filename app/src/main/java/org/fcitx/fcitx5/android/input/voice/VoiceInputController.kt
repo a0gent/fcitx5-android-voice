@@ -132,17 +132,21 @@ class VoiceInputController(
         var localSession = false
         try {
             localSession = withContext(Dispatchers.IO) {
-                client.beginLocalSession(hotwords)
+                client.beginLocalSession(hotwords, targetLanguage)
             }
             for (audio in recording.segments) {
                 try {
+                    val previousCodePoint = service.getCodePointBeforeVoiceInsertion()
                     val rawText = transcribe(
                         audio,
                         currentGeneration,
                         targetLanguage,
-                        localSession
+                        localSession,
+                        previousCodePoint
                     )
-                    val text = VoiceTranscriptionNormalizer.normalize(rawText)
+                    val text = VoiceTranscriptionNormalizer.forInsertion(
+                        VoiceTranscriptionNormalizer.normalize(rawText), previousCodePoint, targetLanguage
+                    )
                     if (localSession) {
                         withContext(Dispatchers.IO) { client.finishLocalChunk() }
                     }
@@ -176,14 +180,17 @@ class VoiceInputController(
         audio: File,
         currentGeneration: Long,
         targetLanguage: String,
-        localSession: Boolean
+        localSession: Boolean,
+        previousCodePoint: Int?
     ): String = coroutineScope {
         val updates = Channel<String>(Channel.CONFLATED)
         val reader = launch {
             var firstPreview = true
             for (raw in updates) {
                 if (currentGeneration != generation) continue
-                val text = VoiceTranscriptionNormalizer.preview(raw)
+                val text = VoiceTranscriptionNormalizer.forInsertion(
+                    VoiceTranscriptionNormalizer.preview(raw), previousCodePoint, targetLanguage
+                )
                 if (text == previewText) continue
                 service.previewVoiceText(text)
                 previewText = text

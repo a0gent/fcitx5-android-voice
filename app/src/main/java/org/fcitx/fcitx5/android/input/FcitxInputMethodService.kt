@@ -473,6 +473,16 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         }
     }
 
+    fun getCodePointBeforeVoiceInsertion(): Int? {
+        val ic = currentInputConnection ?: return null
+        val skipped = if (composing.isEmpty()) 0 else selection.latest.start - composing.start
+        if (skipped < 0) return null
+        // Read before the replacement start, excluding any existing composing text.
+        val text = ic.getTextBeforeCursor(skipped + 2, 0) ?: return null
+        val end = text.length - skipped
+        return if (end > 0) Character.codePointBefore(text, end) else null
+    }
+
     fun previewVoiceText(text: String) {
         updateComposingText(
             if (text.isEmpty()) FormattedText.Empty

@@ -65,4 +65,19 @@ object VoiceTranscriptionNormalizer {
             ?: text.replaceFirst(resultPrefix, "")
         return text.trim()
     }
+
+    fun forInsertion(text: String, previousCodePoint: Int?, targetLanguage: String): String {
+        val body = text.trimEnd('。', '.')
+        if (body.isEmpty() || previousCodePoint == null) return body
+        when (Character.getType(previousCodePoint)) {
+            Character.CONNECTOR_PUNCTUATION.toInt(),
+            Character.DASH_PUNCTUATION.toInt(),
+            Character.START_PUNCTUATION.toInt(),
+            Character.END_PUNCTUATION.toInt(),
+            Character.INITIAL_QUOTE_PUNCTUATION.toInt(),
+            Character.FINAL_QUOTE_PUNCTUATION.toInt(),
+            Character.OTHER_PUNCTUATION.toInt() -> return body
+        }
+        return (if (targetLanguage.startsWith("zh")) "。" else ".") + body
+    }
 }

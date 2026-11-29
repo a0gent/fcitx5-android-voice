@@ -53,4 +53,43 @@ class VoiceTranscriptionNormalizerTest {
         assertEquals("hello", VoiceTranscriptionNormalizer.preview("the uploaded audio is \"hello"))
         assertEquals("你好", VoiceTranscriptionNormalizer.preview("识别结果：你好"))
     }
+
+    @Test
+    fun removesOnlyTrailingFullStops() {
+        assertEquals("你好，世界", VoiceTranscriptionNormalizer.forInsertion("你好，世界。...。", null, "zh_CN"))
+        assertEquals("v1.2", VoiceTranscriptionNormalizer.forInsertion("v1.2.", null, "en"))
+        assertEquals("你好？", VoiceTranscriptionNormalizer.forInsertion("你好？", null, "zh_CN"))
+        assertEquals("Really?!", VoiceTranscriptionNormalizer.forInsertion("Really?!", null, "en"))
+        assertEquals("…", VoiceTranscriptionNormalizer.forInsertion("…", null, "zh_CN"))
+    }
+
+    @Test
+    fun prefixesTheInsertionWithoutChangingTheBody() {
+        assertEquals("。新内容", VoiceTranscriptionNormalizer.forInsertion("新内容。", '旧'.code, "zh_CN"))
+        assertEquals(".new text", VoiceTranscriptionNormalizer.forInsertion("new text.", 'd'.code, "en"))
+        assertEquals("新内容", VoiceTranscriptionNormalizer.forInsertion("新内容。", null, "zh_CN"))
+        assertEquals("", VoiceTranscriptionNormalizer.forInsertion("。..", '旧'.code, "zh_CN"))
+        assertEquals("", VoiceTranscriptionNormalizer.forInsertion("", '旧'.code, "zh_CN"))
+    }
+
+    @Test
+    fun doesNotPrefixAfterChineseOrEnglishPunctuation() {
+        for (previous in "，。？！、；：,.?!:;\"'“”‘’（）()[]{}—_…") {
+            assertEquals("previous=$previous", "next", VoiceTranscriptionNormalizer.forInsertion("next.", previous.code, "en"))
+        }
+    }
+
+    @Test
+    fun previewsAndCommitsTheSamePrefixForEachSegment() {
+        val preview = VoiceTranscriptionNormalizer.forInsertion(
+            VoiceTranscriptionNormalizer.preview("下一句。<eop>"), '容'.code, "zh_CN"
+        )
+        val committed = VoiceTranscriptionNormalizer.forInsertion(
+            VoiceTranscriptionNormalizer.normalize("下一句。<eop>"), '容'.code, "zh_CN"
+        )
+        assertEquals("。下一句", preview)
+        assertEquals(preview, committed)
+        assertEquals("。再一句", VoiceTranscriptionNormalizer.forInsertion("再一句。", committed.last().code, "zh_CN"))
+        assertEquals("继续", VoiceTranscriptionNormalizer.forInsertion("继续。", '？'.code, "zh_CN"))
+    }
 }

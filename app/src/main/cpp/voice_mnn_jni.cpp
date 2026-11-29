@@ -156,7 +156,7 @@ Java_org_fcitx_fcitx5_android_input_voice_LocalMnnEngine_prewarmNative(
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_fcitx_fcitx5_android_input_voice_LocalMnnEngine_beginSessionNative(
-        JNIEnv* env, jobject, jstring config_path, jstring system_prompt) {
+        JNIEnv* env, jobject, jstring config_path, jstring system_prompt, jstring language_message) {
     try {
         std::lock_guard<std::mutex> lock(engine_mutex);
         endChatSession();
@@ -166,8 +166,9 @@ Java_org_fcitx_fcitx5_android_input_voice_LocalMnnEngine_beginSessionNative(
             throw std::runtime_error("MNN could not begin the transcription chat session");
         }
         chat_messages.emplace_back("system", systemPrompt);
+        chat_messages.emplace_back("user", fromJString(env, language_message));
         chat_session_active = true;
-        __android_log_print(ANDROID_LOG_DEBUG, "fcitx5", "MNN chat session started: system=%s",
+        __android_log_print(ANDROID_LOG_DEBUG, "fcitx5", "MNN chat session started: language=%s",
                             chat_messages.back().second.c_str());
     } catch (const std::exception& error) {
         endChatSession();
