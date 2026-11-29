@@ -9,40 +9,49 @@ import org.junit.Test
 class LocalMnnEnginePromptTest {
     @Test
     fun buildsFixedSystemPrompt() {
-        assertEquals(
-            "Transcribe audio, output the spoken words with punctuation\n" +
+        val prompt = "Transcribe audio, output the spoken words with punctuation\n" +
                 "Examples:\n" +
-                "<- \"one plus one?\"\n" +
-                "-> \"one plus one?\"\n" +
-                "<- \"给妈妈\"\n" +
-                "-> \"给妈妈\"\n" +
-                "<- \"打电话问要不要伞\"\n" +
-                "-> \"打电话，问要不要伞。\"",
-            LocalMnnEngine.systemPrompt()
+                "原样\n" +
+                "<- one plus one?\n" +
+                "-> one plus one?\n" +
+                "不完整不加句末标点\n" +
+                "<- 给妈妈\n" +
+                "-> 给妈妈\n" +
+                "完整加标点\n" +
+                "<- 打电话问要不要伞\n" +
+                "-> 打电话，问要不要伞。"
+        assertEquals(prompt, LocalMnnEngine.systemPrompt(emptyList()))
+        assertEquals(
+            "$prompt\nHotwords: OpenAI, GitHub",
+            LocalMnnEngine.systemPrompt(listOf("OpenAI", "GitHub"))
         )
     }
 
     @Test
     fun buildsEnglishMessages() {
         assertEquals(
-            "User words: OpenAI, Fcitx",
-            LocalMnnEngine.hotwordsMessage(listOf("OpenAI", "Fcitx"), "en")
-        )
-        assertEquals(
-            "Audio: <audio>/tmp/voice.wav</audio>",
-            LocalMnnEngine.audioMessage("/tmp/voice.wav", "en")
+            "<audio>/tmp/voice.wav</audio>\n输出英文",
+            LocalMnnEngine.audioMessage("/tmp/voice.wav", "en_US")
         )
     }
 
     @Test
     fun buildsChineseMessages() {
         assertEquals(
-            "用户词: OpenAI, Fcitx",
-            LocalMnnEngine.hotwordsMessage(listOf("OpenAI", "Fcitx"), "zh_CN")
+            "<audio>/tmp/voice.wav</audio>\n输出中文",
+            LocalMnnEngine.audioMessage("/tmp/voice.wav", "zh_CN")
+        )
+    }
+
+    @Test
+    fun preservesOtherInputMethodLanguages() {
+        assertEquals(
+            "<audio>/tmp/voice.wav</audio>\n输出日语",
+            LocalMnnEngine.audioMessage("/tmp/voice.wav", "ja")
         )
         assertEquals(
-            "音频：<audio>/tmp/voice.wav</audio>",
-            LocalMnnEngine.audioMessage("/tmp/voice.wav", "zh_CN")
+            "<audio>/tmp/voice.wav</audio>\n输出韩语",
+            LocalMnnEngine.audioMessage("/tmp/voice.wav", "ko")
         )
     }
 }

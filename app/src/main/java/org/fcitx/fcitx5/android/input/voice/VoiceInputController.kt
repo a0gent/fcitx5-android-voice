@@ -61,9 +61,10 @@ class VoiceInputController(
             toast(R.string.voice_input_missing_permission)
             return
         }
+        val hotwords = VoiceInputPreferences.hotwords()
         if (VoiceInputPreferences.preferLocal() && LocalMnnEngine.isReady()) {
             scope.launch(Dispatchers.IO) {
-                runCatching(LocalMnnEngine::prewarm)
+                runCatching { LocalMnnEngine.prewarm(hotwords) }
                     .onFailure { Timber.e(it, "MNN prewarm failed") }
             }
         }
@@ -78,7 +79,8 @@ class VoiceInputController(
                 currentGeneration,
                 recording,
                 committed,
-                service.currentInputLanguage()
+                service.currentInputLanguage(),
+                hotwords
             )
             session = ActiveSession(currentGeneration, recording, worker, committed)
             voiceState = VoiceState.Recording
@@ -124,12 +126,13 @@ class VoiceInputController(
         currentGeneration: Long,
         recording: WavRecorder.Session,
         committed: AtomicBoolean,
-        targetLanguage: String
+        targetLanguage: String,
+        hotwords: List<String>
     ) = scope.launch {
         var localSession = false
         try {
             localSession = withContext(Dispatchers.IO) {
-                client.beginLocalSession(VoiceInputPreferences.hotwords(), targetLanguage)
+                client.beginLocalSession(hotwords)
             }
             for (audio in recording.segments) {
                 try {

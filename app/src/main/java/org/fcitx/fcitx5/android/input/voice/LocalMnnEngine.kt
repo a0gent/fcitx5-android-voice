@@ -7,16 +7,20 @@ import androidx.annotation.Keep
 import timber.log.Timber
 import java.io.File
 import java.nio.charset.CharacterCodingException
+import java.util.Locale
 
 object LocalMnnEngine {
     fun isReady() = LocalVoiceModel.isReady()
 
-    fun prewarm() {
+    fun prewarm() = prewarm(VoiceInputPreferences.hotwords())
+
+    fun prewarm(hotwords: List<String>) {
         check(isReady()) { "The local MNN model is not installed" }
-        Timber.d("MNN prewarm request: config=%s", LocalVoiceModel.configFile().absolutePath)
+        val systemPrompt = systemPrompt(hotwords)
+        Timber.d("MNN prewarm request: config=%s system=%s", LocalVoiceModel.configFile().absolutePath, systemPrompt)
         prewarmNative(
             LocalVoiceModel.configFile().absolutePath,
-            systemPrompt()
+            systemPrompt
         )
         Timber.d("MNN prewarm response: ready")
     }
@@ -48,40 +52,39 @@ object LocalMnnEngine {
 
     private external fun transcribeNative(audioMessage: String, output: PartialOutput): ByteArray
 
-    internal fun systemPrompt() = """
+    internal fun systemPrompt(hotwords: List<String>) = """
         Transcribe audio, output the spoken words with punctuation
         Examples:
-        <- "one plus one?"
-        -> "one plus one?"
-        <- "给妈妈"
-        -> "给妈妈"
-        <- "打电话问要不要伞"
-        -> "打电话，问要不要伞。"
-    """.trimIndent()
-
-    internal fun hotwordsMessage(hotwords: List<String>, targetLanguage: String) = buildString {
-        if (targetLanguage.startsWith("zh")) {
-            append("用户词: ")
-            append(hotwords.joinToString(", "))
-        } else {
-            append("User words: ")
-            append(hotwords.joinToString(", "))
-        }
+        原样
+        <- one plus one?
+        -> one plus one?
+        不完整不加句末标点
+        <- 给妈妈
+        -> 给妈妈
+        完整加标点
+        <- 打电话问要不要伞
+        -> 打电话，问要不要伞。
+    """.trimIndent().let { prompt ->
+        if (hotwords.isEmpty()) prompt else "$prompt\nHotwords: ${hotwords.joinToString(", ")}"
     }
 
-    internal fun audioMessage(audioPath: String, targetLanguage: String) =
-        (if (targetLanguage.startsWith("zh")) "音频：" else "Audio: ") +
-            "<audio>$audioPath</audio>"
+    internal fun audioMessage(audioPath: String, targetLanguage: String): String {
+        val locale = Locale.forLanguageTag(targetLanguage.replace('_', '-'))
+        val language = when (locale.language) {
+            "zh" -> "中文"
+            "en" -> "英文"
+            else -> locale.getDisplayLanguage(Locale.SIMPLIFIED_CHINESE)
+        }
+        return "<audio>$audioPath</audio>\n输出$language"
+    }
 
-    fun beginSession(hotwords: List<String>, targetLanguage: String) {
+    fun beginSession(hotwords: List<String>) {
         check(isReady()) { "The local MNN model is not installed" }
-        val hotwordsMessage = hotwordsMessage(hotwords, targetLanguage)
-        val systemPrompt = systemPrompt()
-        Timber.d("MNN begin session request: system=%s hotwords=%s", systemPrompt, hotwordsMessage)
+        val systemPrompt = systemPrompt(hotwords)
+        Timber.d("MNN begin session request: system=%s", systemPrompt)
         beginSessionNative(
             LocalVoiceModel.configFile().absolutePath,
-            systemPrompt,
-            hotwordsMessage
+            systemPrompt
         )
         Timber.d("MNN begin session response: ready")
     }
@@ -119,7 +122,7 @@ object LocalMnnEngine {
     }
 
     private external fun prewarmNative(configPath: String, systemPrompt: String)
-    private external fun beginSessionNative(configPath: String, systemPrompt: String, hotwordsMessage: String)
+    private external fun beginSessionNative(configPath: String, systemPrompt: String)
     private external fun finishChunkNative()
     private external fun endSessionNative()
     private external fun unloadNative()

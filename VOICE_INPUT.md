@@ -20,7 +20,12 @@ model entry in Voice input settings to resume-download the 2.55 GiB input-only
 subset of `taobao-mnn/Qwen2.5-Omni-3B-MNN`, pinned to model revision
 `00dc2e9131a4bb325b43a47f4210dd6450116687`. MNN receives the original WAV in an
 `<audio>` prompt together with the configured hotwords and fixed transcription
-instructions. Audio segments share a local session and retain audio history, but
+instructions. The system message includes the configured hotwords and three
+labelled punctuation examples. Each segment uses one user message containing the
+audio followed by an output-language instruction derived from the selected Fcitx
+input method, not the UI language. Prewarming and session startup use the same
+system prompt; changing hotwords reloads its cached prefix. Audio segments share
+a local session and retain audio history, but
 assistant turns are closed without storing transcript text. The fixed prompt and
 audio history reuse the KV cache. If the model is absent, the app falls back to the
 regional remote provider.

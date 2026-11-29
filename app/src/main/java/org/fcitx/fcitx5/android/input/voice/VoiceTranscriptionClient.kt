@@ -24,9 +24,9 @@ import java.util.TimeZone
 import java.util.UUID
 
 class VoiceTranscriptionClient {
-    fun beginLocalSession(hotwords: List<String>, targetLanguage: String): Boolean {
+    fun beginLocalSession(hotwords: List<String>): Boolean {
         if (!VoiceInputPreferences.preferLocal() || !LocalMnnEngine.isReady()) return false
-        LocalMnnEngine.beginSession(hotwords, targetLanguage)
+        LocalMnnEngine.beginSession(hotwords)
         return true
     }
 
