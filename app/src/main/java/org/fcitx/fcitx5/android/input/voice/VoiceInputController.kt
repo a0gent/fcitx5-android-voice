@@ -14,6 +14,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
@@ -137,15 +139,20 @@ class VoiceInputController(
             for (audio in recording.segments) {
                 try {
                     val previousCodePoint = service.getCodePointBeforeVoiceInsertion()
-                    val rawText = transcribe(
-                        audio,
-                        currentGeneration,
-                        targetLanguage,
-                        localSession,
-                        previousCodePoint
-                    )
+                    val normalized = VoiceTranscriptionRetry.generate(targetLanguage) { retry ->
+                        currentCoroutineContext().ensureActive()
+                        if (currentGeneration != generation) throw CancellationException("Voice session changed")
+                        if (retry) {
+                            Timber.d("Voice segment language retry: file=%s language=%s", audio.absolutePath, targetLanguage)
+                            clearPreviewText()
+                        }
+                        val rawText = transcribe(
+                            audio, currentGeneration, targetLanguage, localSession, previousCodePoint, retry
+                        )
+                        VoiceTranscriptionNormalizer.normalize(rawText)
+                    }
                     val text = VoiceTranscriptionNormalizer.forInsertion(
-                        VoiceTranscriptionNormalizer.normalize(rawText), previousCodePoint, targetLanguage
+                        normalized, previousCodePoint, targetLanguage
                     )
                     if (localSession) {
                         withContext(Dispatchers.IO) { client.finishLocalChunk() }
@@ -181,7 +188,8 @@ class VoiceInputController(
         currentGeneration: Long,
         targetLanguage: String,
         localSession: Boolean,
-        previousCodePoint: Int?
+        previousCodePoint: Int?,
+        retry: Boolean
     ): String = coroutineScope {
         val updates = Channel<String>(Channel.CONFLATED)
         val reader = launch {
@@ -206,7 +214,8 @@ class VoiceInputController(
                     audio,
                     VoiceInputPreferences.hotwords(),
                     targetLanguage,
-                    localSession
+                    localSession,
+                    retry
                 ) {
                     updates.trySend(it)
                 }

@@ -66,7 +66,9 @@ class VoiceTranscriptionNormalizerTest {
     @Test
     fun prefixesTheInsertionWithoutChangingTheBody() {
         assertEquals("。新内容", VoiceTranscriptionNormalizer.forInsertion("新内容。", '旧'.code, "zh_CN"))
-        assertEquals(".new text", VoiceTranscriptionNormalizer.forInsertion("new text.", 'd'.code, "en"))
+        assertEquals(". new text", VoiceTranscriptionNormalizer.forInsertion("new text.", 'd'.code, "en"))
+        assertEquals(". 次", VoiceTranscriptionNormalizer.forInsertion("次", '前'.code, "en_US"))
+        assertEquals(".次", VoiceTranscriptionNormalizer.forInsertion("次", '前'.code, "ja"))
         assertEquals("新内容", VoiceTranscriptionNormalizer.forInsertion("新内容。", null, "zh_CN"))
         assertEquals("", VoiceTranscriptionNormalizer.forInsertion("。..", '旧'.code, "zh_CN"))
         assertEquals("", VoiceTranscriptionNormalizer.forInsertion("", '旧'.code, "zh_CN"))

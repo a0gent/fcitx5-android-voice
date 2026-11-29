@@ -3,6 +3,8 @@
  */
 package org.fcitx.fcitx5.android.input.voice
 
+import java.util.Locale
+
 object VoiceTranscriptionNormalizer {
     private val terminalTokens = Regex("<eop>|<\\|im_end\\|>|<\\|endoftext\\|>")
     private val thinking = Regex("<think>.*?</think>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
@@ -78,6 +80,11 @@ object VoiceTranscriptionNormalizer {
             Character.FINAL_QUOTE_PUNCTUATION.toInt(),
             Character.OTHER_PUNCTUATION.toInt() -> return body
         }
-        return (if (targetLanguage.startsWith("zh")) "。" else ".") + body
+        val prefix = when (Locale.forLanguageTag(targetLanguage.replace('_', '-')).language) {
+            "zh" -> "。"
+            "en" -> ". "
+            else -> "."
+        }
+        return prefix + body
     }
 }

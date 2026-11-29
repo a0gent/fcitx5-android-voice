@@ -39,10 +39,11 @@ class VoiceTranscriptionClient {
         hotwords: List<String>,
         targetLanguage: String,
         localSession: Boolean,
+        retry: Boolean,
         onPartial: (String) -> Unit
     ): String {
         if (localSession) {
-            return LocalMnnEngine.transcribe(audio, onPartial)
+            return LocalMnnEngine.transcribe(audio, targetLanguage, retry, onPartial)
         }
         return if (isCurrentTimeZoneChina()) {
             transcribeWithZhipu(audio, hotwords)

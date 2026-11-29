@@ -27,10 +27,12 @@ object LocalMnnEngine {
 
     fun transcribe(
         audio: File,
+        targetLanguage: String,
+        retry: Boolean,
         onPartial: (String) -> Unit
     ): String {
         check(isReady()) { "The local MNN model is not installed" }
-        val instruction = audioMessage(audio.absolutePath)
+        val instruction = audioMessage(audio.absolutePath, if (retry) targetLanguage else null)
         Timber.d(
             "MNN request: config=%s audio=%s prompt=%s",
             LocalVoiceModel.configFile().absolutePath,
@@ -40,6 +42,7 @@ object LocalMnnEngine {
         return runCatching {
             transcribeNative(
                 instruction,
+                retry,
                 PartialOutput(onPartial)
             ).decodeToString().trim()
         }.onSuccess {
@@ -49,7 +52,7 @@ object LocalMnnEngine {
         }.getOrThrow()
     }
 
-    private external fun transcribeNative(audioMessage: String, output: PartialOutput): ByteArray
+    private external fun transcribeNative(audioMessage: String, retry: Boolean, output: PartialOutput): ByteArray
 
     internal fun systemPrompt(hotwords: List<String>) = """
         Transcribe audio, output the spoken words with punctuation
@@ -73,7 +76,10 @@ object LocalMnnEngine {
         }
     }
 
-    internal fun audioMessage(audioPath: String) = "<audio>$audioPath</audio>"
+    internal fun audioMessage(audioPath: String, retryLanguage: String? = null) = buildString {
+        append("<audio>$audioPath</audio>")
+        if (retryLanguage != null) append("\n" + languageMessage(retryLanguage).lineSequence().first())
+    }
 
     fun beginSession(hotwords: List<String>, targetLanguage: String) {
         check(isReady()) { "The local MNN model is not installed" }

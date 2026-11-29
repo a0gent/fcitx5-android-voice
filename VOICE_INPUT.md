@@ -33,9 +33,22 @@ regional remote provider.
 For both local and remote results, the keyboard removes only trailing `。` and
 `.` characters. Before each segment's preview, it reads the character immediately
 before the insertion or composing-replacement start. If that character exists
-and is not Unicode punctuation, it prefixes `。` for Chinese or `.` otherwise.
+and is not Unicode punctuation, it prefixes `。` for Chinese, `. ` for English,
+or `.` for other languages.
 This character stays local and is never sent to a model. The prefix is part of
 the composing preview and final commit, so cancelling does not insert it alone.
+
+The first normalized result is classified before removing trailing full stops:
+any Unicode Han character or Chinese/fullwidth symbol counts as Chinese; otherwise
+it counts as English. Chinese and English modes retry the same segment once when
+this classification differs from the requested language. The second result is
+used without another language check, including numbers or hotwords. Other
+languages do not use this retry rule. A retry clears the failed composing preview,
+keeps the original insertion prefix, and commits only the accepted attempt.
+Local retries restore the turn's chat/KV checkpoint and replace its audio message,
+without keeping failed text or duplicating the audio turn. Remote retries reuse
+the WAV with the existing request format. Errors and cancellation are not language
+retries.
 
 API keys remain in Android app preferences. Audio is written to the app cache,
 deleted after transcription, and is sent only to the selected engine.

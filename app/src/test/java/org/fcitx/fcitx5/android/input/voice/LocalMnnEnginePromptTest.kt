@@ -48,4 +48,16 @@ class LocalMnnEnginePromptTest {
             LocalMnnEngine.languageMessage("ko")
         )
     }
+
+    @Test
+    fun strengthensOnlyTheRetriedAudioTurn() {
+        assertEquals(
+            "<audio>/tmp/voice.wav</audio>\nOutput language: English",
+            LocalMnnEngine.audioMessage("/tmp/voice.wav", "en_US")
+        )
+        assertEquals(
+            "<audio>/tmp/voice.wav</audio>\nOutput language: 简体中文",
+            LocalMnnEngine.audioMessage("/tmp/voice.wav", "zh_CN")
+        )
+    }
 }

@@ -178,7 +178,7 @@ Java_org_fcitx_fcitx5_android_input_voice_LocalMnnEngine_beginSessionNative(
 
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_org_fcitx_fcitx5_android_input_voice_LocalMnnEngine_transcribeNative(
-        JNIEnv* env, jobject, jstring audio_message, jobject callback) {
+        JNIEnv* env, jobject, jstring audio_message, jboolean retry, jobject callback) {
     try {
         auto callback_class = env->GetObjectClass(callback);
         auto method = env->GetMethodID(callback_class, "onPartial", "([B)V");
@@ -188,12 +188,25 @@ Java_org_fcitx_fcitx5_android_input_voice_LocalMnnEngine_transcribeNative(
         if (!engine || !chat_session_active) {
             throw std::runtime_error("MNN transcription chat session is not active");
         }
-        chat_messages.emplace_back("user", fromJString(env, audio_message));
+        if (retry) {
+            if (chat_messages.empty() || chat_messages.back().first != "user") {
+                throw std::runtime_error("MNN has no audio turn to retry");
+            }
+            chat_messages.back().second = fromJString(env, audio_message);
+        } else {
+            chat_messages.emplace_back("user", fromJString(env, audio_message));
+        }
         __android_log_print(ANDROID_LOG_DEBUG, "fcitx5", "MNN chat user message: %s",
                             chat_messages.back().second.c_str());
         StreamingBuffer buffer(env, callback, method);
         std::ostream output(&buffer);
-        engine->responseChatSession(chat_messages, &output, "<eop>", 256);
+        if (retry) {
+            if (!engine->retryChatSession(chat_messages, &output, "<eop>", 256)) {
+                throw std::runtime_error("MNN could not retry the audio turn: " + engine->getLog());
+            }
+        } else {
+            engine->responseChatSession(chat_messages, &output, "<eop>", 256);
+        }
         const auto* context = engine->getContext();
         if (context && context->status == LlmStatus::INTERNAL_ERROR) {
             throw std::runtime_error("MNN chat response failed: " + engine->getLog());
