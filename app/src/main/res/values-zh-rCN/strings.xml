@@ -214,6 +214,9 @@
     <string name="voice_input_model_ready">已安装，可以使用</string>
     <string name="voice_input_model_download_failed">下载失败：%1$s（点按继续）</string>
     <string name="voice_input_openai_key">OpenAI API 密钥</string>
+    <string name="voice_input_segment_silence">自动切段静音间隔</string>
+    <string name="voice_input_segment_silence_ms">%1$d 毫秒</string>
+    <string name="voice_input_segment_silence_summary">静音达到 %1$d 毫秒后切段，适用于远端引擎和除 Zipformer 外的本地模型。</string>
     <string name="voice_input_zhipu_key">智谱 API 密钥</string>
     <string name="voice_input_hotwords">用户热词</string>
     <string name="voice_input_hotwords_summary">使用逗号或换行分隔热词，适用于 Qwen、Fun-ASR-Nano 和远端引擎。</string>

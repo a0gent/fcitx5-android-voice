@@ -13,6 +13,9 @@ object VoiceInputPreferences {
     const val OpenAIKey = "voice_input_openai_key"
     const val ZhipuKey = "voice_input_zhipu_key"
     const val Hotwords = "voice_input_hotwords"
+    internal const val SegmentSilence = "voice_input_segment_silence_ms"
+    private const val DefaultSegmentSilenceMs = 800
+    internal val segmentSilenceOptionsMs = listOf(500, DefaultSegmentSilenceMs, 1200, 1500, 2000)
 
     private val preferences
         get() = PreferenceManager.getDefaultSharedPreferences(appContext)
@@ -20,6 +23,11 @@ object VoiceInputPreferences {
     fun preferLocal() = preferences.getBoolean(PreferLocal, true)
 
     fun keepModelReady() = preferences.getBoolean(KeepModelReady, false)
+
+    internal fun segmentSilenceMs() = segmentSilenceMs(preferences.getString(SegmentSilence, null))
+
+    internal fun segmentSilenceMs(value: String?): Int =
+        value?.toIntOrNull()?.takeIf { it in segmentSilenceOptionsMs } ?: DefaultSegmentSilenceMs
 
     fun setKeepModelReady(value: Boolean) {
         preferences.edit().putBoolean(KeepModelReady, value).apply()

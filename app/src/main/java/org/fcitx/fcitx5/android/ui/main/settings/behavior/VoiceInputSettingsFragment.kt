@@ -162,6 +162,21 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
             }
             true
         }
+        screen.addPreference(ListPreference(context).apply {
+            key = VoiceInputPreferences.SegmentSilence
+            setTitle(R.string.voice_input_segment_silence)
+            val options = VoiceInputPreferences.segmentSilenceOptionsMs
+            entries = options.map { context.getString(R.string.voice_input_segment_silence_ms, it) }.toTypedArray()
+            entryValues = options.map(Int::toString).toTypedArray()
+            setDefaultValue(VoiceInputPreferences.segmentSilenceMs(null).toString())
+            summaryProvider = Preference.SummaryProvider<ListPreference> {
+                context.getString(
+                    R.string.voice_input_segment_silence_summary,
+                    VoiceInputPreferences.segmentSilenceMs(it.value)
+                )
+            }
+            isIconSpaceReserved = false
+        })
         screen.addPreference(secretPreference(R.string.voice_input_openai_key, VoiceInputPreferences.OpenAIKey))
         screen.addPreference(secretPreference(R.string.voice_input_zhipu_key, VoiceInputPreferences.ZhipuKey))
         screen.addPreference(EditTextPreference(context).apply {

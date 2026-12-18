@@ -36,7 +36,7 @@ class WavRecorder(private val scope: CoroutineScope) {
         vad
     }
 
-    fun start(directory: File): Session<File> {
+    fun start(directory: File, segmentSilenceMs: Int): Session<File> {
         directory.mkdirs()
         var segmenter: SpeechSegmenter? = null
         var segmentIndex = 0
@@ -44,7 +44,7 @@ class WavRecorder(private val scope: CoroutineScope) {
             output = Channel(Channel.UNLIMITED, onUndeliveredElement = { it.delete() }),
             maxSamples = SampleRate * 30,
             read = { buffer, count, output ->
-                val segments = segmenter ?: SpeechSegmenter(vad).also {
+                val segments = segmenter ?: SpeechSegmenter(segmentSilenceMs, vad::predict).also {
                     vad.reset()
                     segmenter = it
                 }
@@ -183,7 +183,11 @@ class WavRecorder(private val scope: CoroutineScope) {
         }
         .array()
 
-    private class SpeechSegmenter(private val vad: SileroVad) {
+    internal class SpeechSegmenter(
+        silenceMs: Int,
+        private val predictSpeech: (ShortArray) -> Float
+    ) {
+        private val silenceThresholdSamples = SampleRate * silenceMs / 1000
         private val pending = ShortArray(SileroVad.FrameSamples)
         private var pendingSize = 0
         private val preRoll = ArrayDeque<ShortArray>()
@@ -191,7 +195,6 @@ class WavRecorder(private val scope: CoroutineScope) {
         private var speechLatched = false
         private var speechRunFrames = 0
         private var speechStarted = false
-        private var voicedSamples = 0
         private var silentSamples = 0
 
         fun accept(samples: ShortArray, count: Int): List<ShortArray> {
@@ -218,7 +221,7 @@ class WavRecorder(private val scope: CoroutineScope) {
         }
 
         private fun processFrame(frame: ShortArray): ShortArray? {
-            val probability = vad.predict(frame)
+            val probability = predictSpeech(frame)
             val speech = probability >= if (speechLatched) SpeechReleaseThreshold else SpeechStartThreshold
             speechLatched = speech
 
@@ -230,26 +233,18 @@ class WavRecorder(private val scope: CoroutineScope) {
                 current.addAll(preRoll)
                 preRoll.clear()
                 speechStarted = true
-                voicedSamples = speechRunFrames * SileroVad.FrameSamples
-                silentSamples = 0
                 return null
             }
 
             current += frame
             if (speech) {
-                voicedSamples += SileroVad.FrameSamples
                 silentSamples = 0
                 return null
             }
 
             silentSamples += SileroVad.FrameSamples
-            if (silentSamples < silenceThresholdSamples()) return null
+            if (silentSamples < silenceThresholdSamples) return null
             return emit()
-        }
-
-        private fun silenceThresholdSamples(): Int {
-            val progress = voicedSamples.coerceAtMost(SilenceRampSamples).toFloat() / SilenceRampSamples
-            return MaxSilenceSamples - ((MaxSilenceSamples - MinSilenceSamples) * progress).toInt()
         }
 
         private fun emit(): ShortArray {
@@ -263,7 +258,6 @@ class WavRecorder(private val scope: CoroutineScope) {
             preRoll.clear()
             speechRunFrames = 0
             speechStarted = false
-            voicedSamples = 0
             silentSamples = 0
             return result
         }
@@ -273,9 +267,6 @@ class WavRecorder(private val scope: CoroutineScope) {
             private const val SpeechReleaseThreshold = 0.35f
             private const val MinSpeechFrames = 8
             private const val PreRollFrames = 10
-            private const val MaxSilenceSamples = SampleRate * 700 / 1000
-            private const val MinSilenceSamples = SampleRate * 300 / 1000
-            private const val SilenceRampSamples = SampleRate * 8
         }
     }
 

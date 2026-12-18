@@ -82,7 +82,7 @@ class VoiceInputController(
                 }
                 null, is LocalVoiceBackend.Segmented -> {
                     val directory = service.cacheDir.resolve("voice-input/session-$currentGeneration")
-                    val recording = recorder.start(directory)
+                    val recording = recorder.start(directory, VoiceInputPreferences.segmentSilenceMs())
                     val worker = startWorker(currentGeneration) {
                         recognizeSegments(model, backend, recording, hotwords, language)
                     }

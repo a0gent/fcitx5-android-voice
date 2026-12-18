@@ -214,6 +214,9 @@
     <string name="voice_input_model_ready">Installed and ready</string>
     <string name="voice_input_model_download_failed">Download failed: %1$s (tap to resume)</string>
     <string name="voice_input_openai_key">OpenAI API key</string>
+    <string name="voice_input_segment_silence">Auto-split silence interval</string>
+    <string name="voice_input_segment_silence_ms">%1$d ms</string>
+    <string name="voice_input_segment_silence_summary">Split after %1$d ms of silence for local models other than Zipformer and for remote engines.</string>
     <string name="voice_input_zhipu_key">Zhipu API key</string>
     <string name="voice_input_hotwords">Hotwords</string>
     <string name="voice_input_hotwords_summary">Separate hotwords with commas or new lines. Applies to Qwen, Fun-ASR-Nano and remote engines.</string>
