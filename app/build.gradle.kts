@@ -1,3 +1,4 @@
+import com.android.build.api.variant.FilterConfiguration.FilterType.ABI
 import java.net.URI
 import java.security.MessageDigest
 
@@ -12,11 +13,14 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val voiceVersionCode = 113
+
 android {
     namespace = "org.fcitx.fcitx5.android"
 
     defaultConfig {
         applicationId = "org.fcitx.fcitx5.android.voice"
+        versionCode = voiceVersionCode
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         @Suppress("UnstableApiUsage")
@@ -58,6 +62,21 @@ android {
     androidResources {
         @Suppress("UnstableApiUsage")
         generateLocaleConfig = true
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            val abi = output.filters.find { it.filterType == ABI }?.identifier
+            val offset = when (abi) {
+                "armeabi-v7a" -> -1
+                "x86" -> 1
+                "x86_64" -> 2
+                else -> 0 // arm64-v8a and outputs without ABI splits
+            }
+            output.versionCode.set(voiceVersionCode + offset)
+        }
     }
 }
 
