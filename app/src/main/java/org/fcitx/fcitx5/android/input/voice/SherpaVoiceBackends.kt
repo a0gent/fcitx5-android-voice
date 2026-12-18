@@ -17,10 +17,24 @@ import java.io.File
 
 internal object ZipformerVoiceBackend : LocalVoiceBackend.Streaming {
     override fun open(): StreamingRecognizer {
+        val lease = SherpaRecognizerCaches.online.acquire(
+            SherpaCacheKey(LocalVoiceModelOption.Zipformer),
+            { ModelKeepAliveService.isKeepingReady(LocalVoiceModelOption.Zipformer) },
+            ::createRecognizer
+        )
+        return try {
+            ZipformerStream(lease)
+        } catch (error: Throwable) {
+            lease.close()
+            throw error
+        }
+    }
+
+    internal fun createRecognizer(): OnlineRecognizer {
         val model = LocalVoiceModelOption.Zipformer
         check(model.isReady()) { "Streaming Zipformer is not installed" }
         val dir = model.directory()
-        val recognizer = OnlineRecognizer(
+        return OnlineRecognizer(
             config = OnlineRecognizerConfig(
                 modelConfig = OnlineModelConfig(
                     transducer = OnlineTransducerModelConfig(
@@ -34,15 +48,12 @@ internal object ZipformerVoiceBackend : LocalVoiceBackend.Streaming {
                 )
             )
         )
-        return try {
-            ZipformerStream(recognizer)
-        } catch (error: Throwable) {
-            recognizer.release()
-            throw error
-        }
     }
 
-    private class ZipformerStream(private val recognizer: OnlineRecognizer) : StreamingRecognizer {
+    private class ZipformerStream(
+        private val lease: SherpaRecognizerCache.Lease<OnlineRecognizer>
+    ) : StreamingRecognizer {
+        private val recognizer = lease.recognizer
         private val stream = recognizer.createStream()
 
         override fun accept(samples: FloatArray): StreamingResult {
@@ -66,20 +77,23 @@ internal object ZipformerVoiceBackend : LocalVoiceBackend.Streaming {
         }
 
         override fun close() {
-            stream.release()
-            recognizer.release()
+            try {
+                stream.release()
+            } finally {
+                lease.close()
+            }
         }
     }
 }
 
 internal object SenseVoiceSmallVoiceBackend : LocalVoiceBackend.Segmented {
     override fun open(hotwords: List<String>, language: String): SegmentRecognizer {
-        val recognizer = SherpaOfflineRecognizerCache.acquire(
-            LocalVoiceModelOption.SenseVoiceSmall,
-            emptyList(),
+        val lease = SherpaRecognizerCaches.offline.acquire(
+            SherpaCacheKey(LocalVoiceModelOption.SenseVoiceSmall),
+            { ModelKeepAliveService.isKeepingReady(LocalVoiceModelOption.SenseVoiceSmall) },
             ::createRecognizer
         )
-        return recognizer.asCachedSegmentRecognizer()
+        return lease.asSegmentRecognizer()
     }
 
     internal fun createRecognizer(): OfflineRecognizer {
@@ -104,13 +118,13 @@ internal object SenseVoiceSmallVoiceBackend : LocalVoiceBackend.Segmented {
 
 internal object FunAsrNanoVoiceBackend : LocalVoiceBackend.Segmented {
     override fun open(hotwords: List<String>, language: String): SegmentRecognizer {
-        val recognizer = SherpaOfflineRecognizerCache.acquire(
-            LocalVoiceModelOption.FunAsrNano,
-            hotwords
+        val lease = SherpaRecognizerCaches.offline.acquire(
+            SherpaCacheKey.forModel(LocalVoiceModelOption.FunAsrNano, hotwords),
+            { ModelKeepAliveService.isKeepingReady(LocalVoiceModelOption.FunAsrNano) }
         ) {
             createRecognizer(hotwords)
         }
-        return recognizer.asCachedSegmentRecognizer()
+        return lease.asSegmentRecognizer()
     }
 
     internal fun createRecognizer(hotwords: List<String>): OfflineRecognizer {
@@ -134,18 +148,18 @@ internal object FunAsrNanoVoiceBackend : LocalVoiceBackend.Segmented {
     }
 }
 
-private fun OfflineRecognizer.asCachedSegmentRecognizer() = object : SegmentRecognizer {
+private fun SherpaRecognizerCache.Lease<OfflineRecognizer>.asSegmentRecognizer() = object : SegmentRecognizer {
     override fun transcribe(audio: File, retry: Boolean, onPartial: (String) -> Unit): String {
         val wave = WaveReader.readWave(audio.absolutePath)
-        val stream = createStream()
+        val stream = recognizer.createStream()
         return try {
             stream.acceptWaveform(wave.samples, wave.sampleRate)
-            decode(stream)
-            getResult(stream).text
+            recognizer.decode(stream)
+            recognizer.getResult(stream).text
         } finally {
             stream.release()
         }
     }
 
-    override fun close() = SherpaOfflineRecognizerCache.scheduleIdleRelease()
+    override fun close() = this@asSegmentRecognizer.close()
 }

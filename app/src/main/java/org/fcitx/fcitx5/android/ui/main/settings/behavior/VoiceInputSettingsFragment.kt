@@ -3,6 +3,7 @@
  */
 package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
+import android.content.SharedPreferences
 import android.os.Bundle
 import android.text.InputType
 import android.text.format.Formatter
@@ -20,11 +21,27 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelDownloader
 import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelOption
 import org.fcitx.fcitx5.android.input.voice.ModelKeepAliveService
-import org.fcitx.fcitx5.android.input.voice.SherpaOfflineRecognizerCache
 import org.fcitx.fcitx5.android.input.voice.VoiceInputPreferences
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 
 class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
+    private var voiceSettingsListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
+
+    override fun onStart() {
+        super.onStart()
+        voiceSettingsListener?.let { listener ->
+            preferenceManager.sharedPreferences?.let {
+                it.registerOnSharedPreferenceChangeListener(listener)
+                listener.onSharedPreferenceChanged(it, VoiceInputPreferences.KeepModelReady)
+            }
+        }
+    }
+
+    override fun onStop() {
+        preferenceManager.sharedPreferences?.unregisterOnSharedPreferenceChangeListener(voiceSettingsListener)
+        super.onStop()
+    }
+
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).also { screen ->
             createPreferences(screen)
@@ -43,11 +60,11 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
         val selector = ListPreference(context).apply {
             key = VoiceInputPreferences.LocalModel
             setTitle(R.string.voice_input_local_model)
-            entries = LocalVoiceModelOption.entries.map { it.displayName }.toTypedArray()
+            entries = LocalVoiceModelOption.entries.map { context.getString(it.label) }.toTypedArray()
             entryValues = LocalVoiceModelOption.entries.map { it.id }.toTypedArray()
             setDefaultValue(LocalVoiceModelOption.Qwen.id)
             summaryProvider = Preference.SummaryProvider<ListPreference> {
-                LocalVoiceModelOption.fromId(it.value).displayName
+                context.getString(LocalVoiceModelOption.fromId(it.value).label)
             }
             isIconSpaceReserved = false
         }
@@ -61,25 +78,35 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
             setDefaultValue(false)
             isIconSpaceReserved = false
             setOnPreferenceChangeListener { _, newValue ->
-                if (newValue == true) ModelKeepAliveService.start(context)
-                else ModelKeepAliveService.stop(context)
-                true
+                if (newValue == true) {
+                    VoiceInputPreferences.setKeepModelReady(true)
+                    ModelKeepAliveService.start(context)
+                } else {
+                    ModelKeepAliveService.stop(context)
+                }
+                false
             }
         }
         fun refresh() {
             download.summary = localModelSummary(VoiceInputPreferences.localModel())
-            keepAlive.isEnabled = ModelKeepAliveService.canKeepAlive(VoiceInputPreferences.readyLocalModel())
+            keepAlive.isEnabled = VoiceInputPreferences.readyLocalModel() != null
             keepAlive.setSummary(
                 if (keepAlive.isEnabled) R.string.voice_input_keep_model_ready_summary
                 else R.string.voice_input_keep_model_ready_unavailable
             )
         }
-        fun applyLocalSelection() {
-            refresh()
-            SherpaOfflineRecognizerCache.release()
-            if (!VoiceInputPreferences.keepModelReady()) return
-            if (keepAlive.isEnabled) ModelKeepAliveService.start(context)
-            else ModelKeepAliveService.suspendForBackendSwitch(context)
+        voiceSettingsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            when (key) {
+                VoiceInputPreferences.KeepModelReady -> {
+                    keepAlive.isChecked = VoiceInputPreferences.keepModelReady()
+                    refresh()
+                }
+                VoiceInputPreferences.Hotwords -> {
+                    if (ModelKeepAliveService.isKeepingReady(LocalVoiceModelOption.FunAsrNano)) {
+                        ModelKeepAliveService.start(context)
+                    }
+                }
+            }
         }
         screen.addPreference(preferLocal)
         screen.addPreference(selector)
@@ -88,12 +115,14 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
         refresh()
         preferLocal.setOnPreferenceChangeListener { _, value ->
             preferLocal.isChecked = value == true
-            applyLocalSelection()
+            refresh()
+            ModelKeepAliveService.updateSelection(context)
             false
         }
         selector.setOnPreferenceChangeListener { _, value ->
             selector.value = value as String
-            applyLocalSelection()
+            refresh()
+            ModelKeepAliveService.updateSelection(context)
             false
         }
         download.setOnPreferenceClickListener {
@@ -121,6 +150,7 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
+                        refresh()
                         download.summary = context.getString(
                             R.string.voice_input_model_download_failed, failure.message
                         )

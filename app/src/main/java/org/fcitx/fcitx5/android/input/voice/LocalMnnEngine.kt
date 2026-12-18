@@ -10,14 +10,23 @@ import java.nio.charset.CharacterCodingException
 import java.util.Locale
 
 object LocalMnnEngine {
+    private var modelLoaded = false
+    private var sessionActive = false
+    private var unloadPending = false
+
+    private val nativeLibrary by lazy { System.loadLibrary("native-lib") }
+
     fun isReady() = LocalVoiceModel.isReady()
 
     fun prewarm() = prewarm(VoiceInputPreferences.hotwords())
 
+    @Synchronized
     fun prewarm(hotwords: List<String>) {
         check(isReady()) { "The local MNN model is not installed" }
         val systemPrompt = systemPrompt(hotwords)
         Timber.d("MNN prewarm request: config=%s system=%s", LocalVoiceModel.configFile().absolutePath, systemPrompt)
+        nativeLibrary
+        modelLoaded = true
         prewarmNative(
             LocalVoiceModel.configFile().absolutePath,
             systemPrompt
@@ -81,16 +90,20 @@ object LocalMnnEngine {
         if (retryLanguage != null) append("\n" + languageMessage(retryLanguage).lineSequence().first())
     }
 
+    @Synchronized
     fun beginSession(hotwords: List<String>, targetLanguage: String) {
         check(isReady()) { "The local MNN model is not installed" }
         val systemPrompt = systemPrompt(hotwords)
         val languageMessage = languageMessage(targetLanguage)
         Timber.d("MNN begin session request: system=%s language=%s", systemPrompt, languageMessage)
+        nativeLibrary
+        modelLoaded = true
         beginSessionNative(
             LocalVoiceModel.configFile().absolutePath,
             systemPrompt,
             languageMessage
         )
+        sessionActive = true
         Timber.d("MNN begin session response: ready")
     }
 
@@ -100,9 +113,12 @@ object LocalMnnEngine {
         Timber.d("MNN finish chunk response: finished")
     }
 
+    @Synchronized
     fun endSession() {
         Timber.d("MNN end session request")
         endSessionNative()
+        sessionActive = false
+        if (unloadPending) unload()
         Timber.d("MNN end session response: ended")
     }
 
@@ -120,9 +136,14 @@ object LocalMnnEngine {
         }
     }
 
+    @Synchronized
     fun unload() {
+        unloadPending = sessionActive
+        if (sessionActive) return
+        if (!modelLoaded) return
         Timber.d("MNN unload request")
         unloadNative()
+        modelLoaded = false
         Timber.d("MNN unload response: released")
     }
 

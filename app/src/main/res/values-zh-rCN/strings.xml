@@ -203,6 +203,10 @@
     <string name="voice_input_prefer_local">优先使用本地语音识别</string>
     <string name="voice_input_prefer_local_summary">优先使用已安装的所选本地模型，否则使用按时区选择的远端引擎</string>
     <string name="voice_input_local_model">本地语音模型</string>
+    <string name="voice_input_model_sense_voice">SenseVoiceSmall int8 (sherpa-onnx)（快 · 约 350–600 MB 内存）</string>
+    <string name="voice_input_model_qwen">Qwen2.5-Omni-3B (MNN)（慢 · 约 3–4 GB 内存）</string>
+    <string name="voice_input_model_fun_asr">Fun-ASR-Nano 2512 (sherpa-onnx)（中 · 约 1.2–2 GB 内存）</string>
+    <string name="voice_input_model_zipformer">Streaming Zipformer zh-en (sherpa-onnx)（快 · 约 250–400 MB 内存）</string>
     <string name="voice_input_model_files">模型文件</string>
     <string name="voice_input_model_download_size">点按下载 %1$s（建议使用 Wi-Fi）</string>
     <string name="voice_input_model_download">点按下载 2.55 GiB（建议使用 Wi-Fi）</string>
@@ -228,7 +232,7 @@
     <string name="voice_input_keep_model_ready_summary">在空闲时提升进程优先级，使已加载的模型更可能留在内存中</string>
     <string name="voice_input_keep_model_ready_unavailable">请选择并安装本地模型，再启用本地引擎</string>
     <string name="voice_input_model_notification_channel">语音模型保持</string>
-    <string name="voice_input_model_keeping_ready">正在保持本地语音模型就绪，以实现低延迟输入</string>
+    <string name="voice_input_model_keeping_ready">正在提升语音进程优先级，以帮助模型留在内存中</string>
     <string name="voice_input_release_model">释放模型</string>
     <string name="space_behavior_none">无</string>
     <string name="space_behavior_enumerate">轮换输入法</string>

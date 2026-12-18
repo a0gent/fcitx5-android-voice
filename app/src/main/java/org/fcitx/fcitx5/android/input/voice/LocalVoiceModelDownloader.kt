@@ -6,24 +6,22 @@ package org.fcitx.fcitx5.android.input.voice
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.fcitx.fcitx5.android.utils.appContext
-import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 internal object LocalVoiceModelDownloader {
-    private val inProgress = AtomicBoolean()
+    private val inProgress = AtomicReference<LocalVoiceModelOption?>()
+
+    fun isUpdating(model: LocalVoiceModelOption) = inProgress.get() == model
 
     suspend fun download(model: LocalVoiceModelOption, onProgress: suspend (downloaded: Long, total: Long) -> Unit) {
-        check(inProgress.compareAndSet(false, true)) { "A voice model download is already active" }
-        val restoreKeepAlive = VoiceInputPreferences.preferLocal() &&
-            model == VoiceInputPreferences.localModel() &&
-            VoiceInputPreferences.keepModelReady()
+        check(inProgress.compareAndSet(null, model)) { "A voice model download is already active" }
         try {
-            if (restoreKeepAlive) ModelKeepAliveService.suspendForModelUpdate(appContext)
+            ModelKeepAliveService.suspendForModelUpdate(appContext, model)
             val directory = model.directory()
             val download = model.download
             var completed = 0L
@@ -54,11 +52,8 @@ internal object LocalVoiceModelDownloader {
                 onProgress(completed, download.size)
             }
         } finally {
-            if (restoreKeepAlive && VoiceInputPreferences.keepModelReady()) {
-                runCatching { ModelKeepAliveService.start(appContext) }
-                    .onFailure { Timber.w(it, "Cannot restart Qwen keep-ready service") }
-            }
-            inProgress.set(false)
+            inProgress.set(null)
+            if (VoiceInputPreferences.localModel() == model) ModelKeepAliveService.start(appContext)
         }
     }
 

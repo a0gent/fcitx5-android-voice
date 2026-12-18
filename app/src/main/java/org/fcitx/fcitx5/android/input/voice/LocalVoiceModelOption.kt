@@ -3,18 +3,20 @@
  */
 package org.fcitx.fcitx5.android.input.voice
 
+import androidx.annotation.StringRes
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.utils.appContext
 import java.io.File
 
 internal enum class LocalVoiceModelOption(
     val id: String,
-    val displayName: String,
+    @StringRes val label: Int,
     val backend: LocalVoiceBackend
 ) {
-    Qwen("qwen-mnn", "Qwen2.5-Omni-3B (MNN)", MnnVoiceBackend),
-    SenseVoiceSmall("sense-voice-small-int8", "SenseVoiceSmall int8 (sherpa-onnx)", SenseVoiceSmallVoiceBackend),
-    FunAsrNano("fun-asr-nano-2512", "Fun-ASR-Nano 2512 (sherpa-onnx)", FunAsrNanoVoiceBackend),
-    Zipformer("zipformer-zh-en", "Streaming Zipformer zh-en (sherpa-onnx)", ZipformerVoiceBackend);
+    SenseVoiceSmall("sense-voice-small-int8", R.string.voice_input_model_sense_voice, SenseVoiceSmallVoiceBackend),
+    Qwen("qwen-mnn", R.string.voice_input_model_qwen, MnnVoiceBackend),
+    FunAsrNano("fun-asr-nano-2512", R.string.voice_input_model_fun_asr, FunAsrNanoVoiceBackend),
+    Zipformer("zipformer-zh-en", R.string.voice_input_model_zipformer, ZipformerVoiceBackend);
 
     fun directory() = if (this == Qwen) LocalVoiceModel.directory()
     else appContext.filesDir.resolve("models/${download.directoryName}")

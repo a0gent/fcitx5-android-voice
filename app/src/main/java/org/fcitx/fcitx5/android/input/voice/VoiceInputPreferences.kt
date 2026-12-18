@@ -31,7 +31,9 @@ object VoiceInputPreferences {
 
     internal fun localModel() = LocalVoiceModelOption.fromId(preferences.getString(LocalModel, null))
 
-    internal fun readyLocalModel() = if (preferLocal()) localModel().takeIf { it.isReady() } else null
+    internal fun readyLocalModel() = if (preferLocal()) {
+        localModel().takeIf { !LocalVoiceModelDownloader.isUpdating(it) && it.isReady() }
+    } else null
 
     fun isAvailable() = readyLocalModel() != null || hasRemoteKey()
 

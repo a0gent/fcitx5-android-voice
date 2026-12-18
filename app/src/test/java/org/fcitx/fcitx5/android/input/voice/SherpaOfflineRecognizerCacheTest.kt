@@ -6,6 +6,7 @@ package org.fcitx.fcitx5.android.input.voice
 import android.content.ComponentCallbacks2
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,119 +15,95 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class SherpaOfflineRecognizerCacheTest {
+    private val senseVoice = SherpaCacheKey(LocalVoiceModelOption.SenseVoiceSmall)
+    private val keepReady = { true }
 
-    private class FakeRecognizer(val id: String) {
-        var released = false
+    @Test
+    fun `prewarm reuses the same model and hotwords`() {
+        val cache = SherpaRecognizerCache<Any>({})
+        val key = SherpaCacheKey.forModel(LocalVoiceModelOption.FunAsrNano, listOf("fcitx"))
+        val warmed = Any()
+        cache.prewarm(key) { warmed }
+        cache.acquire(key, keepReady) { error("unexpected reload") }.use {
+            assertSame(warmed, it.recognizer)
+        }
     }
 
     @Test
-    fun `reuses cached recognizer for same model and hotwords`() {
-        val cache = OfflineRecognizerCache<FakeRecognizer>(releaseAction = { it.released = true })
-        var creations = 0
-
-        val first = cache.acquire(LocalVoiceModelOption.FunAsrNano, listOf("fcitx")) {
-            creations++
-            FakeRecognizer("fun-$creations")
+    fun `only Fun-ASR-Nano uses hotwords in the cache key`() {
+        for (model in LocalVoiceModelOption.entries) {
+            val first = SherpaCacheKey.forModel(model, listOf("a"))
+            val second = SherpaCacheKey.forModel(model, listOf("b", "c"))
+            assertEquals(model != LocalVoiceModelOption.FunAsrNano, first == second)
         }
-        val second = cache.acquire(LocalVoiceModelOption.FunAsrNano, listOf("fcitx")) {
-            creations++
-            FakeRecognizer("fun-$creations")
-        }
-
-        assertSame(first, second)
-        assertEquals(1, creations)
-        assertFalse(first.released)
     }
 
     @Test
-    fun `senseVoice ignores hotword changes when reusing cache`() {
-        val cache = OfflineRecognizerCache<FakeRecognizer>(releaseAction = { it.released = true })
-        var creations = 0
-
-        val first = cache.acquire(LocalVoiceModelOption.SenseVoiceSmall, listOf("a")) {
-            creations++
-            FakeRecognizer("sv-$creations")
-        }
-        val second = cache.acquire(LocalVoiceModelOption.SenseVoiceSmall, listOf("b", "c")) {
-            creations++
-            FakeRecognizer("sv-$creations")
-        }
-
-        assertSame(first, second)
-        assertEquals(1, creations)
-        assertFalse(first.released)
+    fun `model switch and hotword change release idle recognizers`() {
+        val released = mutableListOf<Any>()
+        val cache = SherpaRecognizerCache<Any>({ released.add(it) })
+        val first = Any()
+        val second = Any()
+        cache.prewarm(senseVoice) { first }
+        cache.prewarm(SherpaCacheKey.forModel(LocalVoiceModelOption.FunAsrNano, listOf("alpha"))) { second }
+        cache.prewarm(SherpaCacheKey.forModel(LocalVoiceModelOption.FunAsrNano, listOf("beta"))) { Any() }
+        assertEquals(listOf(first, second), released)
     }
 
     @Test
-    fun `model switch and hotword change release previous recognizer`() {
-        val cache = OfflineRecognizerCache<FakeRecognizer>(releaseAction = { it.released = true })
-
-        val senseVoice = cache.acquire(LocalVoiceModelOption.SenseVoiceSmall, emptyList()) {
-            FakeRecognizer("sv")
-        }
-        val funAsr1 = cache.acquire(LocalVoiceModelOption.FunAsrNano, listOf("alpha")) {
-            FakeRecognizer("fun1")
-        }
-        assertTrue(senseVoice.released)
-        assertFalse(funAsr1.released)
-
-        val funAsr2 = cache.acquire(LocalVoiceModelOption.FunAsrNano, listOf("beta")) {
-            FakeRecognizer("fun2")
-        }
-        assertTrue(funAsr1.released)
-        assertFalse(funAsr2.released)
+    fun `eviction releases an active recognizer only after its last lease closes`() {
+        val released = mutableListOf<Any>()
+        val cache = SherpaRecognizerCache<Any>({ released.add(it) })
+        val first = cache.acquire(senseVoice, keepReady, ::Any)
+        val second = cache.acquire(senseVoice, keepReady, ::Any)
+        cache.releaseExcept(null)
+        val replacement = cache.acquire(senseVoice, keepReady, ::Any)
+        assertSame(first.recognizer, second.recognizer)
+        assertNotSame(first.recognizer, replacement.recognizer)
+        first.close()
+        first.close()
+        assertTrue(released.isEmpty())
+        second.close()
+        replacement.close()
+        assertEquals(listOf(first.recognizer), released)
     }
 
     @Test
-    fun `idle timeout releases when keepAlive is false and retains when keepAlive is true`() {
+    fun `prewarm cancels idle eviction and idle leases release without keep-ready`() {
         val scheduler = Executors.newSingleThreadScheduledExecutor()
         try {
-            val cache = OfflineRecognizerCache<FakeRecognizer>(
-                releaseAction = { it.released = true },
-                scheduler = scheduler,
-                idleTimeoutMs = 30L
-            )
-            val kept = cache.acquire(LocalVoiceModelOption.SenseVoiceSmall, emptyList()) {
-                FakeRecognizer("kept")
-            }
-            cache.scheduleIdleRelease(keepAlive = true)
-            Thread.sleep(60L)
-            assertFalse(kept.released)
-            assertTrue(cache.hasCached())
-
-            cache.scheduleIdleRelease(keepAlive = false)
-            val deadline = System.currentTimeMillis() + 1000L
-            while (!kept.released && System.currentTimeMillis() < deadline) {
-                Thread.sleep(10L)
-            }
-            assertTrue(kept.released)
-            assertFalse(cache.hasCached())
+            val schedulerBlocked = CountDownLatch(1)
+            val released = CountDownLatch(1)
+            scheduler.execute { schedulerBlocked.await() }
+            val cache = SherpaRecognizerCache<Any>({ released.countDown() }, scheduler, idleTimeoutMs = 0)
+            val first = cache.acquire(senseVoice, { false }, ::Any)
+            first.close()
+            cache.prewarm(senseVoice) { error("unexpected reload") }
+            schedulerBlocked.countDown()
+            scheduler.submit {}.get(1, TimeUnit.SECONDS)
+            assertEquals(1L, released.count)
+            cache.acquire(senseVoice, { false }) { error("unexpected reload") }.close()
+            assertTrue(released.await(1, TimeUnit.SECONDS))
         } finally {
             scheduler.shutdownNow()
         }
     }
 
     @Test
-    fun `onTrimMemory releases on low memory levels`() {
-        val cache = OfflineRecognizerCache<FakeRecognizer>(releaseAction = { it.released = true })
-        val recognizer = cache.acquire(LocalVoiceModelOption.SenseVoiceSmall, emptyList()) {
-            FakeRecognizer("sv")
-        }
-
-        cache.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
-        assertFalse(recognizer.released)
-
-        cache.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
-        assertTrue(recognizer.released)
-        assertFalse(cache.hasCached())
+    @Suppress("DEPRECATION")
+    fun `trim responds to memory pressure without clearing on UI hidden`() {
+        assertFalse(SherpaRecognizerCaches.shouldReleaseOnTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN))
+        assertTrue(SherpaRecognizerCaches.shouldReleaseOnTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW))
+        assertTrue(SherpaRecognizerCaches.shouldReleaseOnTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL))
+        assertTrue(SherpaRecognizerCaches.shouldReleaseOnTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND))
     }
 
     @Test
-    fun `keepAlive is supported for all local ASR models`() {
-        assertTrue(ModelKeepAliveService.canKeepAlive(LocalVoiceModelOption.Qwen))
-        assertTrue(ModelKeepAliveService.canKeepAlive(LocalVoiceModelOption.SenseVoiceSmall))
-        assertTrue(ModelKeepAliveService.canKeepAlive(LocalVoiceModelOption.FunAsrNano))
-        assertTrue(ModelKeepAliveService.canKeepAlive(LocalVoiceModelOption.Zipformer))
-        assertFalse(ModelKeepAliveService.canKeepAlive(null))
+    fun `model picker starts with SenseVoice and preserves existing id fallback`() {
+        assertEquals(
+            listOf("sense-voice-small-int8", "qwen-mnn", "fun-asr-nano-2512", "zipformer-zh-en"),
+            LocalVoiceModelOption.entries.map { it.id }
+        )
+        assertEquals(LocalVoiceModelOption.Qwen, LocalVoiceModelOption.fromId(null))
     }
 }

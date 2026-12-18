@@ -19,6 +19,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
@@ -67,12 +68,6 @@ class VoiceInputController(
         val model = VoiceInputPreferences.readyLocalModel()
         if (model == null && !VoiceInputPreferences.hasRemoteKey()) return
         val hotwords = VoiceInputPreferences.hotwords()
-        if (model == LocalVoiceModelOption.Qwen) {
-            scope.launch(Dispatchers.IO) {
-                runCatching { LocalMnnEngine.prewarm(hotwords) }
-                    .onFailure { Timber.e(it, "MNN prewarm failed") }
-            }
-        }
         val currentGeneration = ++generation
         val language = service.currentInputLanguage()
         runCatching {
@@ -89,7 +84,7 @@ class VoiceInputController(
                     val directory = service.cacheDir.resolve("voice-input/session-$currentGeneration")
                     val recording = recorder.start(directory)
                     val worker = startWorker(currentGeneration) {
-                        recognizeSegments(backend, recording, hotwords, language)
+                        recognizeSegments(model, backend, recording, hotwords, language)
                     }
                     ActiveSession(currentGeneration, recording, worker, directory)
                 }
@@ -131,7 +126,7 @@ class VoiceInputController(
     private fun startWorker(currentGeneration: Long, recognize: suspend () -> Unit) =
         scope.launch(start = CoroutineStart.LAZY) {
             try {
-                recognize()
+                ModelKeepAliveService.recognitionSession.withLock { recognize() }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
@@ -151,8 +146,8 @@ class VoiceInputController(
         currentGeneration: Long,
         language: String
     ) = withContext(Dispatchers.IO) {
-        ModelKeepAliveService.releaseBeforeSwitch(LocalVoiceModelOption.Zipformer)
-        backend.open().use { recognizer ->
+        val session = ModelKeepAliveService.openForModel(LocalVoiceModelOption.Zipformer, backend::open)
+        session.use { recognizer ->
             recognizer.recognize(recording.chunks) { result ->
                 withContext(Dispatchers.Main.immediate) update@{
                     if (currentGeneration != generation) return@update
@@ -165,6 +160,7 @@ class VoiceInputController(
     }
 
     private suspend fun recognizeSegments(
+        model: LocalVoiceModelOption?,
         backend: LocalVoiceBackend.Segmented?,
         recording: WavRecorder.Session<File>,
         hotwords: List<String>,
@@ -173,9 +169,7 @@ class VoiceInputController(
         var local: SegmentRecognizer? = null
         try {
             withContext(Dispatchers.IO) {
-                val targetModel = LocalVoiceModelOption.entries.firstOrNull { it.backend == backend }
-                ModelKeepAliveService.releaseBeforeSwitch(targetModel)
-                local = backend?.open(hotwords, language)
+                local = ModelKeepAliveService.openForModel(model) { backend?.open(hotwords, language) }
             }
             for (audio in recording.chunks) {
                 try {

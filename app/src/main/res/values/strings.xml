@@ -203,6 +203,10 @@
     <string name="voice_input_prefer_local">Prefer local voice recognition</string>
     <string name="voice_input_prefer_local_summary">Use the selected local model when installed, otherwise use the regional remote engine</string>
     <string name="voice_input_local_model">Local voice model</string>
+    <string name="voice_input_model_sense_voice">SenseVoiceSmall int8 (sherpa-onnx) (Fast · ~350–600 MB RAM)</string>
+    <string name="voice_input_model_qwen">Qwen2.5-Omni-3B (MNN) (Slow · ~3–4 GB RAM)</string>
+    <string name="voice_input_model_fun_asr">Fun-ASR-Nano 2512 (sherpa-onnx) (Medium · ~1.2–2 GB RAM)</string>
+    <string name="voice_input_model_zipformer">Streaming Zipformer zh-en (sherpa-onnx) (Fast · ~250–400 MB RAM)</string>
     <string name="voice_input_model_files">Model files</string>
     <string name="voice_input_model_download_size">Tap to download %1$s (Wi-Fi recommended)</string>
     <string name="voice_input_model_download">Tap to download 2.55 GiB (Wi-Fi recommended)</string>
@@ -228,7 +232,7 @@
     <string name="voice_input_keep_model_ready_summary">Raise process priority while idle to retain the loaded model in memory</string>
     <string name="voice_input_keep_model_ready_unavailable">Select and install a local model, then enable the local engine</string>
     <string name="voice_input_model_notification_channel">Voice model retention</string>
-    <string name="voice_input_model_keeping_ready">Keeping local voice model ready for low-latency input</string>
+    <string name="voice_input_model_keeping_ready">Prioritizing the voice process to help retain the model in memory</string>
     <string name="voice_input_release_model">Release model</string>
     <string name="space_behavior_none">None</string>
     <string name="space_behavior_enumerate">Enumerate input methods</string>
