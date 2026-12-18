@@ -20,6 +20,7 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelDownloader
 import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelOption
 import org.fcitx.fcitx5.android.input.voice.ModelKeepAliveService
+import org.fcitx.fcitx5.android.input.voice.SherpaOfflineRecognizerCache
 import org.fcitx.fcitx5.android.input.voice.VoiceInputPreferences
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 
@@ -67,7 +68,7 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
         }
         fun refresh() {
             download.summary = localModelSummary(VoiceInputPreferences.localModel())
-            keepAlive.isEnabled = VoiceInputPreferences.readyLocalModel() == LocalVoiceModelOption.Qwen
+            keepAlive.isEnabled = ModelKeepAliveService.canKeepAlive(VoiceInputPreferences.readyLocalModel())
             keepAlive.setSummary(
                 if (keepAlive.isEnabled) R.string.voice_input_keep_model_ready_summary
                 else R.string.voice_input_keep_model_ready_unavailable
@@ -75,6 +76,7 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
         }
         fun applyLocalSelection() {
             refresh()
+            SherpaOfflineRecognizerCache.release()
             if (!VoiceInputPreferences.keepModelReady()) return
             if (keepAlive.isEnabled) ModelKeepAliveService.start(context)
             else ModelKeepAliveService.suspendForBackendSwitch(context)

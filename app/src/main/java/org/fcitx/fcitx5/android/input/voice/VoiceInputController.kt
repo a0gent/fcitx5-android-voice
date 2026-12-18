@@ -151,7 +151,7 @@ class VoiceInputController(
         currentGeneration: Long,
         language: String
     ) = withContext(Dispatchers.IO) {
-        ModelKeepAliveService.releaseQwenBeforeSherpa()
+        ModelKeepAliveService.releaseBeforeSwitch(LocalVoiceModelOption.Zipformer)
         backend.open().use { recognizer ->
             recognizer.recognize(recording.chunks) { result ->
                 withContext(Dispatchers.Main.immediate) update@{
@@ -173,7 +173,8 @@ class VoiceInputController(
         var local: SegmentRecognizer? = null
         try {
             withContext(Dispatchers.IO) {
-                if (backend != null && backend != MnnVoiceBackend) ModelKeepAliveService.releaseQwenBeforeSherpa()
+                val targetModel = LocalVoiceModelOption.entries.firstOrNull { it.backend == backend }
+                ModelKeepAliveService.releaseBeforeSwitch(targetModel)
                 local = backend?.open(hotwords, language)
             }
             for (audio in recording.chunks) {

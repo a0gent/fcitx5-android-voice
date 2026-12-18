@@ -19,7 +19,9 @@ internal object LocalVoiceModelDownloader {
 
     suspend fun download(model: LocalVoiceModelOption, onProgress: suspend (downloaded: Long, total: Long) -> Unit) {
         check(inProgress.compareAndSet(false, true)) { "A voice model download is already active" }
-        val restoreKeepAlive = model == LocalVoiceModelOption.Qwen && VoiceInputPreferences.keepModelReady()
+        val restoreKeepAlive = VoiceInputPreferences.preferLocal() &&
+            model == VoiceInputPreferences.localModel() &&
+            VoiceInputPreferences.keepModelReady()
         try {
             if (restoreKeepAlive) ModelKeepAliveService.suspendForModelUpdate(appContext)
             val directory = model.directory()

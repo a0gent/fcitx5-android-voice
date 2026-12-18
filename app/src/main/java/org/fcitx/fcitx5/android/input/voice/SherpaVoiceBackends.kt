@@ -74,10 +74,19 @@ internal object ZipformerVoiceBackend : LocalVoiceBackend.Streaming {
 
 internal object SenseVoiceSmallVoiceBackend : LocalVoiceBackend.Segmented {
     override fun open(hotwords: List<String>, language: String): SegmentRecognizer {
+        val recognizer = SherpaOfflineRecognizerCache.acquire(
+            LocalVoiceModelOption.SenseVoiceSmall,
+            emptyList(),
+            ::createRecognizer
+        )
+        return recognizer.asCachedSegmentRecognizer()
+    }
+
+    internal fun createRecognizer(): OfflineRecognizer {
         val model = LocalVoiceModelOption.SenseVoiceSmall
         check(model.isReady()) { "SenseVoiceSmall is not installed" }
         val dir = model.directory()
-        val recognizer = OfflineRecognizer(
+        return OfflineRecognizer(
             config = OfflineRecognizerConfig(
                 modelConfig = OfflineModelConfig(
                     senseVoice = OfflineSenseVoiceModelConfig(
@@ -90,16 +99,25 @@ internal object SenseVoiceSmallVoiceBackend : LocalVoiceBackend.Segmented {
                 )
             )
         )
-        return recognizer.asSegmentRecognizer()
     }
 }
 
 internal object FunAsrNanoVoiceBackend : LocalVoiceBackend.Segmented {
     override fun open(hotwords: List<String>, language: String): SegmentRecognizer {
+        val recognizer = SherpaOfflineRecognizerCache.acquire(
+            LocalVoiceModelOption.FunAsrNano,
+            hotwords
+        ) {
+            createRecognizer(hotwords)
+        }
+        return recognizer.asCachedSegmentRecognizer()
+    }
+
+    internal fun createRecognizer(hotwords: List<String>): OfflineRecognizer {
         val model = LocalVoiceModelOption.FunAsrNano
         check(model.isReady()) { "Fun-ASR-Nano is not installed" }
         val dir = model.directory()
-        val recognizer = OfflineRecognizer(
+        return OfflineRecognizer(
             config = OfflineRecognizerConfig(
                 modelConfig = OfflineModelConfig(
                     funasrNano = OfflineFunAsrNanoModelConfig(
@@ -113,11 +131,10 @@ internal object FunAsrNanoVoiceBackend : LocalVoiceBackend.Segmented {
                 )
             )
         )
-        return recognizer.asSegmentRecognizer()
     }
 }
 
-private fun OfflineRecognizer.asSegmentRecognizer() = object : SegmentRecognizer {
+private fun OfflineRecognizer.asCachedSegmentRecognizer() = object : SegmentRecognizer {
     override fun transcribe(audio: File, retry: Boolean, onPartial: (String) -> Unit): String {
         val wave = WaveReader.readWave(audio.absolutePath)
         val stream = createStream()
@@ -130,5 +147,5 @@ private fun OfflineRecognizer.asSegmentRecognizer() = object : SegmentRecognizer
         }
     }
 
-    override fun close() = release()
+    override fun close() = SherpaOfflineRecognizerCache.scheduleIdleRelease()
 }
