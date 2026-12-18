@@ -9,6 +9,7 @@ import com.android.build.gradle.internal.tasks.ExpandArtProfileWildcardsTask
 import com.android.build.gradle.internal.tasks.MergeArtProfileTask
 import com.android.build.gradle.tasks.PackageApplication
 import com.mikepenz.aboutlibraries.plugin.AboutLibrariesExtension
+import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.file.RegularFile
 import org.gradle.api.internal.provider.AbstractProperty
@@ -113,6 +114,44 @@ class AndroidAppConventionPlugin : AndroidBaseConventionPlugin() {
         target.tasks.withType<CompileArtProfileTask> { enabled = false }
 
         target.extensions.configure<ApplicationAndroidComponentsExtension> {
+            val allowUnsignedRelease = target.gradle.startParameter
+                .projectProperties["allowUnsignedRelease"] == "true"
+            var hasReleaseSigning = false
+            finalizeDsl { android ->
+                val signing = android.buildTypes.getByName("release").signingConfig
+                hasReleaseSigning = signing?.storeFile?.isFile == true &&
+                    !signing.storePassword.isNullOrEmpty() &&
+                    !signing.keyAlias.isNullOrEmpty() &&
+                    !signing.keyPassword.isNullOrEmpty()
+            }
+            onVariants(selector().withBuildType("release")) { variant ->
+                if (!hasReleaseSigning && !allowUnsignedRelease) {
+                    val name = variant.name.capitalized()
+                    val packagingTasks = setOf(
+                        "assemble$name",
+                        "bundle$name",
+                        "package$name",
+                        "package${name}Bundle",
+                        "sign${name}Bundle",
+                        "package${name}UniversalApk"
+                    )
+                    // Check the resolved graph before any build tasks run, including indirect requests.
+                    target.gradle.taskGraph.whenReady {
+                        val task = allTasks.firstOrNull {
+                            it.project == target && it.name in packagingTasks
+                        }
+                        if (task != null) {
+                            throw GradleException(
+                                "Release signing is required for ${task.path}. " +
+                                    "Use tools/build_release.sh or supply SIGN_KEY_FILE (or SIGN_KEY_BASE64), " +
+                                    "SIGN_KEY_PWD, and SIGN_KEY_ALIAS. " +
+                                    "To intentionally build an unsigned release, use -PallowUnsignedRelease=true."
+                            )
+                        }
+                    }
+                }
+            }
+
             // Add dependency relationships for data descriptor task
             onVariants { v ->
                 val variantName = v.name.capitalized()
