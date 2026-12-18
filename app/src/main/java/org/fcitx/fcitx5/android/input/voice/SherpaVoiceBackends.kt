@@ -7,6 +7,7 @@ import com.k2fsa.sherpa.onnx.OfflineFunAsrNanoModelConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
@@ -71,6 +72,28 @@ internal object ZipformerVoiceBackend : LocalVoiceBackend.Streaming {
     }
 }
 
+internal object SenseVoiceSmallVoiceBackend : LocalVoiceBackend.Segmented {
+    override fun open(hotwords: List<String>, language: String): SegmentRecognizer {
+        val model = LocalVoiceModelOption.SenseVoiceSmall
+        check(model.isReady()) { "SenseVoiceSmall is not installed" }
+        val dir = model.directory()
+        val recognizer = OfflineRecognizer(
+            config = OfflineRecognizerConfig(
+                modelConfig = OfflineModelConfig(
+                    senseVoice = OfflineSenseVoiceModelConfig(
+                        model = dir.resolve("model.int8.onnx").absolutePath,
+                        language = "",
+                        useInverseTextNormalization = true
+                    ),
+                    tokens = dir.resolve("tokens.txt").absolutePath,
+                    numThreads = 3
+                )
+            )
+        )
+        return recognizer.asSegmentRecognizer()
+    }
+}
+
 internal object FunAsrNanoVoiceBackend : LocalVoiceBackend.Segmented {
     override fun open(hotwords: List<String>, language: String): SegmentRecognizer {
         val model = LocalVoiceModelOption.FunAsrNano
@@ -90,20 +113,22 @@ internal object FunAsrNanoVoiceBackend : LocalVoiceBackend.Segmented {
                 )
             )
         )
-        return object : SegmentRecognizer {
-            override fun transcribe(audio: File, retry: Boolean, onPartial: (String) -> Unit): String {
-                val wave = WaveReader.readWave(audio.absolutePath)
-                val stream = recognizer.createStream()
-                return try {
-                    stream.acceptWaveform(wave.samples, wave.sampleRate)
-                    recognizer.decode(stream)
-                    recognizer.getResult(stream).text
-                } finally {
-                    stream.release()
-                }
-            }
+        return recognizer.asSegmentRecognizer()
+    }
+}
 
-            override fun close() = recognizer.release()
+private fun OfflineRecognizer.asSegmentRecognizer() = object : SegmentRecognizer {
+    override fun transcribe(audio: File, retry: Boolean, onPartial: (String) -> Unit): String {
+        val wave = WaveReader.readWave(audio.absolutePath)
+        val stream = createStream()
+        return try {
+            stream.acceptWaveform(wave.samples, wave.sampleRate)
+            decode(stream)
+            getResult(stream).text
+        } finally {
+            stream.release()
         }
     }
+
+    override fun close() = release()
 }

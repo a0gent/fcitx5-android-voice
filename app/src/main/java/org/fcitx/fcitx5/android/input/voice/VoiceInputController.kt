@@ -173,7 +173,7 @@ class VoiceInputController(
         var local: SegmentRecognizer? = null
         try {
             withContext(Dispatchers.IO) {
-                if (backend == FunAsrNanoVoiceBackend) ModelKeepAliveService.releaseQwenBeforeSherpa()
+                if (backend != null && backend != MnnVoiceBackend) ModelKeepAliveService.releaseQwenBeforeSherpa()
                 local = backend?.open(hotwords, language)
             }
             for (audio in recording.chunks) {

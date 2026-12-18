@@ -11,9 +11,10 @@ internal enum class LocalVoiceModelOption(
     val displayName: String,
     val backend: LocalVoiceBackend
 ) {
-    Qwen("qwen-mnn", "Qwen2.5-Omni-3B-MNN", MnnVoiceBackend),
-    Zipformer("zipformer-zh-en", "Streaming Zipformer (bilingual-zh-en)", ZipformerVoiceBackend),
-    FunAsrNano("fun-asr-nano-2512", "Fun-ASR-Nano (2512)", FunAsrNanoVoiceBackend);
+    Qwen("qwen-mnn", "Qwen2.5-Omni-3B (MNN)", MnnVoiceBackend),
+    SenseVoiceSmall("sense-voice-small-int8", "SenseVoiceSmall int8 (sherpa-onnx)", SenseVoiceSmallVoiceBackend),
+    FunAsrNano("fun-asr-nano-2512", "Fun-ASR-Nano 2512 (sherpa-onnx)", FunAsrNanoVoiceBackend),
+    Zipformer("zipformer-zh-en", "Streaming Zipformer zh-en (sherpa-onnx)", ZipformerVoiceBackend);
 
     fun directory() = if (this == Qwen) LocalVoiceModel.directory()
     else appContext.filesDir.resolve("models/${download.directoryName}")
@@ -30,6 +31,7 @@ internal enum class LocalVoiceModelOption(
     val download: VoiceModelDownload
         get() = when (this) {
             Qwen -> qwenDownload
+            SenseVoiceSmall -> senseVoiceSmallDownload
             Zipformer -> zipformerDownload
             FunAsrNano -> funAsrNanoDownload
         }
@@ -55,6 +57,23 @@ private val qwenDownload = VoiceModelDownload(
     directoryName = "Qwen2.5-Omni-3B-MNN",
     baseUrl = "https://huggingface.co/taobao-mnn/Qwen2.5-Omni-3B-MNN/resolve/00dc2e9131a4bb325b43a47f4210dd6450116687",
     files = LocalVoiceModel.Files.map { ModelDownloadFile(it.name, it.size) }
+)
+
+private val senseVoiceSmallDownload = VoiceModelDownload(
+    directoryName = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
+    baseUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07",
+    files = listOf(
+        ModelDownloadFile(
+            "model.int8.onnx",
+            239_233_841,
+            "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51"
+        ),
+        ModelDownloadFile(
+            "tokens.txt",
+            315_894,
+            "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"
+        )
+    )
 )
 
 private val zipformerDownload = VoiceModelDownload(

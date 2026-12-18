@@ -73,6 +73,8 @@ class StreamingTranscriptionTest {
         assertEquals(LocalVoiceModelOption.Qwen, LocalVoiceModelOption.fromId(null))
         assertEquals(LocalVoiceModelOption.Qwen, LocalVoiceModelOption.fromId("unknown"))
         assertTrue(LocalVoiceModelOption.fromId("zipformer-zh-en").backend is LocalVoiceBackend.Streaming)
+        val senseVoice = LocalVoiceModelOption.fromId("sense-voice-small-int8").backend as LocalVoiceBackend.Segmented
+        assertFalse(senseVoice.retryLanguage)
         val nano = LocalVoiceModelOption.fromId("fun-asr-nano-2512").backend as LocalVoiceBackend.Segmented
         assertFalse(nano.retryLanguage)
     }
