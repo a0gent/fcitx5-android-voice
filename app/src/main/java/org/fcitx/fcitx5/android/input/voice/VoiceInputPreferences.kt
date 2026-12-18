@@ -8,6 +8,7 @@ import org.fcitx.fcitx5.android.utils.appContext
 
 object VoiceInputPreferences {
     const val PreferLocal = "voice_input_prefer_local"
+    const val LocalModel = "voice_input_local_model_option"
     const val KeepModelReady = "voice_input_keep_model_ready"
     const val OpenAIKey = "voice_input_openai_key"
     const val ZhipuKey = "voice_input_zhipu_key"
@@ -28,10 +29,15 @@ object VoiceInputPreferences {
 
     fun zhipuKey() = preferences.getString(ZhipuKey, "").orEmpty().trim()
 
-    fun isAvailable() =
-        (preferLocal() && LocalMnnEngine.isReady()) ||
-            if (VoiceTranscriptionClient.isCurrentTimeZoneChina()) zhipuKey().isNotEmpty()
-            else openAIKey().isNotEmpty()
+    internal fun localModel() = LocalVoiceModelOption.fromId(preferences.getString(LocalModel, null))
+
+    internal fun readyLocalModel() = if (preferLocal()) localModel().takeIf { it.isReady() } else null
+
+    fun isAvailable() = readyLocalModel() != null || hasRemoteKey()
+
+    internal fun hasRemoteKey() =
+        if (VoiceTranscriptionClient.isCurrentTimeZoneChina()) zhipuKey().isNotEmpty()
+        else openAIKey().isNotEmpty()
 
     fun hotwords(): List<String> = preferences.getString(Hotwords, "").orEmpty()
         .split(',', '\n')

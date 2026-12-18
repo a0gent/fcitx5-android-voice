@@ -3,80 +3,111 @@
  */
 package org.fcitx.fcitx5.android.input.voice
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.fcitx.fcitx5.android.utils.appContext
 import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 
-object LocalVoiceModelDownloader {
-    private const val BaseUrl =
-        "https://huggingface.co/taobao-mnn/Qwen2.5-Omni-3B-MNN/resolve/00dc2e9131a4bb325b43a47f4210dd6450116687"
+internal object LocalVoiceModelDownloader {
+    private val inProgress = AtomicBoolean()
 
-    fun download(onProgress: (downloaded: Long, total: Long) -> Unit) {
-        val restoreKeepAlive = VoiceInputPreferences.keepModelReady()
-        if (restoreKeepAlive) ModelKeepAliveService.suspendForModelUpdate(appContext)
+    suspend fun download(model: LocalVoiceModelOption, onProgress: suspend (downloaded: Long, total: Long) -> Unit) {
+        check(inProgress.compareAndSet(false, true)) { "A voice model download is already active" }
+        val restoreKeepAlive = model == LocalVoiceModelOption.Qwen && VoiceInputPreferences.keepModelReady()
         try {
-            downloadModel(onProgress)
-        } finally {
-            if (restoreKeepAlive) {
-                VoiceInputPreferences.setKeepModelReady(true)
-                if (LocalVoiceModel.isReady()) ModelKeepAliveService.start(appContext)
+            if (restoreKeepAlive) ModelKeepAliveService.suspendForModelUpdate(appContext)
+            val directory = model.directory()
+            val download = model.download
+            var completed = 0L
+            download.files.forEach { item ->
+                currentCoroutineContext().ensureActive()
+                val target = directory.resolve(item.name)
+                if (!target.isFile || target.length() != item.size) {
+                    val pending = item.pending(directory)
+                    pending.parentFile?.mkdirs()
+                    // Keep partially downloaded files from previous Qwen builds resumable.
+                    if (!pending.exists() && target.isFile && target.length() < item.size) {
+                        check(target.renameTo(pending)) { "Could not resume ${item.name}" }
+                    }
+                    if (pending.length() > item.size) pending.delete()
+                    if (pending.length() < item.size) {
+                        fetch("${download.baseUrl}/${item.name}", pending, item.size) { bytes ->
+                            onProgress(completed + bytes, download.size)
+                        }
+                    }
+                    check(pending.length() == item.size) { "Incomplete model file ${item.name}" }
+                    if (item.sha256 != null && sha256(pending) != item.sha256) {
+                        pending.delete()
+                        error("SHA-256 mismatch for ${item.name}")
+                    }
+                    check(pending.renameTo(target)) { "Could not install ${item.name}" }
+                }
+                completed += item.size
+                onProgress(completed, download.size)
             }
+        } finally {
+            if (restoreKeepAlive && VoiceInputPreferences.keepModelReady()) {
+                runCatching { ModelKeepAliveService.start(appContext) }
+                    .onFailure { Timber.w(it, "Cannot restart Qwen keep-ready service") }
+            }
+            inProgress.set(false)
         }
     }
 
-    private fun downloadModel(onProgress: (downloaded: Long, total: Long) -> Unit) {
-        val directory = LocalVoiceModel.directory().also(File::mkdirs)
-        val total = LocalVoiceModel.Files.sumOf { it.size }
-        LocalVoiceModel.Files.forEach { item ->
-            val target = directory.resolve(item.name)
-            if (target.length() == item.size) return@forEach
-            if (target.length() > item.size) target.delete()
-            val existing = target.length()
-            val url = "$BaseUrl/${item.name}"
-            Timber.d("Model download request: url=%s range=%d-", url, existing)
-            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 30_000
-                readTimeout = 30_000
-                instanceFollowRedirects = true
-                if (existing > 0) setRequestProperty("Range", "bytes=$existing-")
+    private suspend fun fetch(url: String, pending: File, size: Long, onBytes: suspend (Long) -> Unit) {
+        val existing = pending.length()
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 30_000
+            readTimeout = 30_000
+            instanceFollowRedirects = true
+            setRequestProperty("Accept-Encoding", "identity")
+            if (existing > 0) setRequestProperty("Range", "bytes=$existing-")
+        }
+        try {
+            val status = connection.responseCode
+            val resume = status == HttpURLConnection.HTTP_PARTIAL
+            check(status == HttpURLConnection.HTTP_OK || resume) { "Model download HTTP $status" }
+            if (resume) {
+                val expected = "bytes $existing-${size - 1}/$size"
+                check(connection.getHeaderField("Content-Range") == expected) { "Unexpected model download range" }
             }
-            try {
-                val status = connection.responseCode
-                Timber.d("Model download response: url=%s status=%d headers=%s", url, status, connection.headerFields)
-                check(status == HttpURLConnection.HTTP_OK || status == HttpURLConnection.HTTP_PARTIAL) {
-                    "Model download HTTP $status: ${connection.errorStream?.bufferedReader()?.readText().orEmpty()}"
-                }
-                val append = existing > 0 && status == HttpURLConnection.HTTP_PARTIAL
-                if (!append && existing > 0) target.delete()
-                connection.inputStream.use { input ->
-                    FileOutputStream(target, append).buffered().use { output ->
-                        val buffer = ByteArray(1024 * 1024)
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            output.write(buffer, 0, count)
-                            val completed = LocalVoiceModel.Files.sumOf { file ->
-                                directory.resolve(file.name).length().coerceAtMost(file.size)
-                            }
-                            onProgress(completed, total)
-                        }
+            var downloaded = if (resume) existing else 0L
+            connection.inputStream.use { input ->
+                FileOutputStream(pending, resume).buffered().use { output ->
+                    val buffer = ByteArray(1024 * 1024)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        downloaded += count
+                        check(downloaded <= size) { "Model download exceeds the expected size" }
+                        output.write(buffer, 0, count)
+                        onBytes(downloaded)
                     }
                 }
-            } catch (error: Throwable) {
-                Timber.e(error, "Model download error: url=%s", url)
-                throw error
-            } finally {
-                connection.disconnect()
             }
-            check(target.length() == item.size) {
-                "Incomplete model file ${item.name}: ${target.length()}/${item.size}"
-            }
-            onProgress(LocalVoiceModel.Files.sumOf { file ->
-                directory.resolve(file.name).length().coerceAtMost(file.size)
-            }, total)
+        } finally {
+            connection.disconnect()
         }
+    }
+
+    private suspend fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(1024 * 1024)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 }

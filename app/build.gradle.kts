@@ -1,3 +1,6 @@
+import java.net.URI
+import java.security.MessageDigest
+
 plugins {
     id("org.fcitx.fcitx5.android.app-convention")
     id("org.fcitx.fcitx5.android.native-app-convention")
@@ -76,7 +79,49 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+// The upstream Android AAR is published on GitHub Releases.
+val sherpaVersion = "2.0.4"
+val sherpaArtifact = "sherpa-onnx-static-link-onnxruntime-$sherpaVersion.aar"
+val sherpaUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaVersion/$sherpaArtifact"
+val sherpaSha256 = "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087"
+val sherpaAar = layout.buildDirectory.file("dependencies/$sherpaArtifact")
+val downloadSherpaOnnx by tasks.registering {
+    inputs.property("url", sherpaUrl)
+    inputs.property("sha256", sherpaSha256)
+    outputs.file(sherpaAar)
+    doLast {
+        val target = sherpaAar.get().asFile
+        target.parentFile.mkdirs()
+        val pending = target.resolveSibling("${target.name}.part")
+        try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val connection = URI(sherpaUrl).toURL().openConnection().apply {
+                connectTimeout = 30_000
+                readTimeout = 30_000
+            }
+            connection.getInputStream().use { input ->
+                pending.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        digest.update(buffer, 0, count)
+                        output.write(buffer, 0, count)
+                    }
+                }
+            }
+            check(digest.digest().joinToString("") { "%02x".format(it) } == sherpaSha256) {
+                "SHA-256 mismatch for $sherpaArtifact"
+            }
+            check(pending.renameTo(target)) { "Could not install $sherpaArtifact" }
+        } finally {
+            pending.delete()
+        }
+    }
+}
+
 dependencies {
+    implementation(files(sherpaAar).builtBy(downloadSherpaOnnx))
     ksp(project(":codegen"))
     implementation(project(":lib:fcitx5"))
     implementation(project(":lib:fcitx5-lua"))

@@ -1,0 +1,11 @@
+{
+    "uniqueId": "microsoft/onnxruntime",
+    "artifactVersion": "1.28.2",
+    "description": "ONNX inference runtime bundled with sherpa-onnx",
+    "name": "ONNX Runtime",
+    "website": "https://github.com/microsoft/onnxruntime",
+    "tag": "native",
+    "licenses": [
+        "MIT"
+    ]
+}

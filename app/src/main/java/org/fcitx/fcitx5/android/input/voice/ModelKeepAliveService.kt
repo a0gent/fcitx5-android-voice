@@ -26,6 +26,10 @@ class ModelKeepAliveService : Service() {
             release()
             return START_NOT_STICKY
         }
+        if (VoiceInputPreferences.readyLocalModel() != LocalVoiceModelOption.Qwen) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         ensureChannel()
         val releaseIntent = Intent(this, ModelKeepAliveService::class.java).apply {
             action = ACTION_RELEASE
@@ -81,7 +85,7 @@ class ModelKeepAliveService : Service() {
         private val executor = Executors.newSingleThreadExecutor()
 
         fun start(context: Context) {
-            if (!VoiceInputPreferences.preferLocal() || !LocalMnnEngine.isReady()) return
+            if (VoiceInputPreferences.readyLocalModel() != LocalVoiceModelOption.Qwen) return
             Timber.d("ModelKeepAliveService start: requesting foreground service")
             val intent = Intent(context, ModelKeepAliveService::class.java)
             context.startForegroundService(intent)
@@ -95,17 +99,18 @@ class ModelKeepAliveService : Service() {
             context.startService(intent)
         }
 
+        internal fun suspendForBackendSwitch(context: Context) {
+            context.stopService(Intent(context, ModelKeepAliveService::class.java))
+        }
+
+        internal fun releaseQwenBeforeSherpa() {
+            if (LocalVoiceModel.isReady()) executor.submit(LocalMnnEngine::unload).get()
+        }
+
         fun suspendForModelUpdate(context: Context) {
             Timber.d("ModelKeepAliveService suspend for model update")
-            VoiceInputPreferences.setKeepModelReady(false)
-            try {
-                executor.submit(LocalMnnEngine::unload).get()
-                Timber.d("ModelKeepAliveService model update unload complete")
-            } catch (error: Throwable) {
-                Timber.e(error, "ModelKeepAliveService model update unload failed")
-                throw error
-            }
-            context.stopService(Intent(context, ModelKeepAliveService::class.java))
+            suspendForBackendSwitch(context)
+            executor.submit(LocalMnnEngine::unload).get()
         }
     }
 }

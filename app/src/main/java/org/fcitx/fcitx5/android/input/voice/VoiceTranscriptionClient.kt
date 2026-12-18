@@ -24,27 +24,7 @@ import java.util.TimeZone
 import java.util.UUID
 
 class VoiceTranscriptionClient {
-    fun beginLocalSession(hotwords: List<String>, targetLanguage: String): Boolean {
-        if (!VoiceInputPreferences.preferLocal() || !LocalMnnEngine.isReady()) return false
-        LocalMnnEngine.beginSession(hotwords, targetLanguage)
-        return true
-    }
-
-    fun finishLocalChunk() = LocalMnnEngine.finishChunk()
-
-    fun endLocalSession() = LocalMnnEngine.endSession()
-
-    suspend fun transcribe(
-        audio: File,
-        hotwords: List<String>,
-        targetLanguage: String,
-        localSession: Boolean,
-        retry: Boolean,
-        onPartial: (String) -> Unit
-    ): String {
-        if (localSession) {
-            return LocalMnnEngine.transcribe(audio, targetLanguage, retry, onPartial)
-        }
+    fun transcribe(audio: File, hotwords: List<String>, targetLanguage: String): String {
         return if (isCurrentTimeZoneChina()) {
             transcribeWithZhipu(audio, hotwords)
         } else {

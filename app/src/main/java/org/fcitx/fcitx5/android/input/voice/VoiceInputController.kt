@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -16,13 +17,13 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import timber.log.Timber
 import java.io.File
-import java.util.concurrent.atomic.AtomicBoolean
 
 class VoiceInputController(
     private val service: FcitxInputMethodService,
@@ -30,9 +31,9 @@ class VoiceInputController(
 ) {
     private data class ActiveSession(
         val generation: Long,
-        val recording: WavRecorder.Session,
+        val recording: WavRecorder.Session<*>,
         val worker: Job,
-        val committed: AtomicBoolean
+        val directory: File?
     )
 
     private val recorder = WavRecorder(scope)
@@ -63,29 +64,39 @@ class VoiceInputController(
             toast(R.string.voice_input_missing_permission)
             return
         }
+        val model = VoiceInputPreferences.readyLocalModel()
+        if (model == null && !VoiceInputPreferences.hasRemoteKey()) return
         val hotwords = VoiceInputPreferences.hotwords()
-        if (VoiceInputPreferences.preferLocal() && LocalMnnEngine.isReady()) {
+        if (model == LocalVoiceModelOption.Qwen) {
             scope.launch(Dispatchers.IO) {
                 runCatching { LocalMnnEngine.prewarm(hotwords) }
                     .onFailure { Timber.e(it, "MNN prewarm failed") }
             }
         }
-        if (missingRemoteKeyMessage() != null) return
-
         val currentGeneration = ++generation
+        val language = service.currentInputLanguage()
         runCatching {
-            val directory = service.cacheDir.resolve("voice-input/session-$currentGeneration")
-            val recording = recorder.start(directory)
-            val committed = AtomicBoolean(false)
-            val worker = startWorker(
-                currentGeneration,
-                recording,
-                committed,
-                service.currentInputLanguage(),
-                hotwords
-            )
-            session = ActiveSession(currentGeneration, recording, worker, committed)
+            val backend = model?.backend
+            val active = when (backend) {
+                is LocalVoiceBackend.Streaming -> {
+                    val recording = recorder.startStreaming()
+                    val worker = startWorker(currentGeneration) {
+                        recognizeStreaming(backend, recording, currentGeneration, language)
+                    }
+                    ActiveSession(currentGeneration, recording, worker, null)
+                }
+                null, is LocalVoiceBackend.Segmented -> {
+                    val directory = service.cacheDir.resolve("voice-input/session-$currentGeneration")
+                    val recording = recorder.start(directory)
+                    val worker = startWorker(currentGeneration) {
+                        recognizeSegments(backend, recording, hotwords, language)
+                    }
+                    ActiveSession(currentGeneration, recording, worker, directory)
+                }
+            }
+            session = active
             voiceState = VoiceState.Recording
+            active.worker.start()
         }.onFailure(::showFailure)
     }
 
@@ -101,15 +112,8 @@ class VoiceInputController(
         processing = true
         voiceState = VoiceState.Processing
         scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) { recorder.stop(active.recording) }
-                active.worker.join()
-            }.onFailure { failure ->
-                if (failure !is CancellationException && active.generation == generation) {
-                    showFailure(failure)
-                }
-            }
-            withContext(Dispatchers.IO) { active.recording.directory.delete() }
+            withContext(Dispatchers.IO) { recorder.requestStop(active.recording) }
+            awaitCleanup(active)
             if (active.generation == generation) {
                 session = null
                 processing = false
@@ -124,106 +128,139 @@ class VoiceInputController(
         cancel(active, clearPreview)
     }
 
-    private fun startWorker(
-        currentGeneration: Long,
-        recording: WavRecorder.Session,
-        committed: AtomicBoolean,
-        targetLanguage: String,
-        hotwords: List<String>
-    ) = scope.launch {
-        var localSession = false
-        try {
-            localSession = withContext(Dispatchers.IO) {
-                client.beginLocalSession(hotwords, targetLanguage)
+    private fun startWorker(currentGeneration: Long, recognize: suspend () -> Unit) =
+        scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                recognize()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                if (currentGeneration == generation) showFailure(failure)
+            } finally {
+                if (currentGeneration == generation) {
+                    clearPreviewText()
+                    // Covers recorder errors, recognizer initialization failures and the WAV duration limit.
+                    if (!processing) finish(cancel = false)
+                }
             }
-            for (audio in recording.segments) {
+        }
+
+    private suspend fun recognizeStreaming(
+        backend: LocalVoiceBackend.Streaming,
+        recording: WavRecorder.Session<FloatArray>,
+        currentGeneration: Long,
+        language: String
+    ) = withContext(Dispatchers.IO) {
+        ModelKeepAliveService.releaseQwenBeforeSherpa()
+        backend.open().use { recognizer ->
+            recognizer.recognize(recording.chunks) { result ->
+                withContext(Dispatchers.Main.immediate) update@{
+                    if (currentGeneration != generation) return@update
+                    val previous = service.getCodePointBeforeVoiceInsertion()
+                    if (result.endpoint) commit(VoiceTranscriptionNormalizer.normalize(result.text), previous, language)
+                    else preview(result.text, previous, language)
+                }
+            }
+        }
+    }
+
+    private suspend fun recognizeSegments(
+        backend: LocalVoiceBackend.Segmented?,
+        recording: WavRecorder.Session<File>,
+        hotwords: List<String>,
+        language: String
+    ) {
+        var local: SegmentRecognizer? = null
+        try {
+            withContext(Dispatchers.IO) {
+                if (backend == FunAsrNanoVoiceBackend) ModelKeepAliveService.releaseQwenBeforeSherpa()
+                local = backend?.open(hotwords, language)
+            }
+            for (audio in recording.chunks) {
                 try {
-                    val previousCodePoint = service.getCodePointBeforeVoiceInsertion()
-                    val normalized = VoiceTranscriptionRetry.generate(targetLanguage) { retry ->
+                    val previous = service.getCodePointBeforeVoiceInsertion()
+                    suspend fun transcribe(retry: Boolean): String {
                         currentCoroutineContext().ensureActive()
-                        if (currentGeneration != generation) throw CancellationException("Voice session changed")
                         if (retry) {
-                            Timber.d("Voice segment language retry: file=%s language=%s", audio.absolutePath, targetLanguage)
+                            Timber.d("Voice segment language retry: file=%s language=%s", audio.absolutePath, language)
                             clearPreviewText()
                         }
-                        val rawText = transcribe(
-                            audio, currentGeneration, targetLanguage, localSession, previousCodePoint, retry
-                        )
-                        VoiceTranscriptionNormalizer.normalize(rawText)
+                        return transcribeSegment(audio, local, hotwords, previous, language, retry)
                     }
-                    val text = VoiceTranscriptionNormalizer.forInsertion(
-                        normalized, previousCodePoint, targetLanguage
-                    )
-                    if (localSession) {
-                        withContext(Dispatchers.IO) { client.finishLocalChunk() }
+                    val raw = if (backend == null || backend.retryLanguage) {
+                        VoiceTranscriptionRetry.generate(language) { retry ->
+                            VoiceTranscriptionNormalizer.normalize(transcribe(retry))
+                        }
+                    } else {
+                        VoiceTranscriptionNormalizer.normalize(transcribe(retry = false))
                     }
-                    if (currentGeneration == generation && text.isNotBlank()) {
-                        service.commitText(text)
-                        previewText = ""
-                        committed.set(true)
+                    withContext(Dispatchers.IO) { local?.finishChunk() }
+                    val text = commit(raw, previous, language)
+                    if (text.isNotBlank()) {
                         Timber.d("Voice segment committed: file=%s text=%s", audio.absolutePath, text)
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Throwable) {
-                    if (currentGeneration == generation) showFailure(failure)
+                    showFailure(failure)
                 } finally {
-                    if (currentGeneration == generation) clearPreviewText()
+                    if (currentCoroutineContext().isActive) clearPreviewText()
                     withContext(NonCancellable + Dispatchers.IO) { audio.delete() }
                 }
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Throwable) {
-            if (currentGeneration == generation) showFailure(failure)
         } finally {
-            if (localSession) {
-                withContext(NonCancellable + Dispatchers.IO) { client.endLocalSession() }
-            }
+            withContext(NonCancellable + Dispatchers.IO) { local?.close() }
         }
     }
 
-    private suspend fun transcribe(
+    private suspend fun transcribeSegment(
         audio: File,
-        currentGeneration: Long,
-        targetLanguage: String,
-        localSession: Boolean,
-        previousCodePoint: Int?,
+        local: SegmentRecognizer?,
+        hotwords: List<String>,
+        previous: Int?,
+        language: String,
         retry: Boolean
     ): String = coroutineScope {
         val updates = Channel<String>(Channel.CONFLATED)
         val reader = launch {
             var firstPreview = true
             for (raw in updates) {
-                if (currentGeneration != generation) continue
-                val text = VoiceTranscriptionNormalizer.forInsertion(
-                    VoiceTranscriptionNormalizer.preview(raw), previousCodePoint, targetLanguage
-                )
-                if (text == previewText) continue
-                service.previewVoiceText(text)
-                previewText = text
-                if (firstPreview && text.isNotBlank()) {
+                preview(raw, previous, language)
+                if (firstPreview && previewText.isNotBlank()) {
                     firstPreview = false
-                    Timber.d("Voice segment first preview: file=%s text=%s", audio.absolutePath, text)
+                    Timber.d("Voice segment first preview: file=%s text=%s", audio.absolutePath, previewText)
                 }
             }
         }
         try {
             withContext(Dispatchers.IO) {
-                client.transcribe(
-                    audio,
-                    VoiceInputPreferences.hotwords(),
-                    targetLanguage,
-                    localSession,
-                    retry
-                ) {
-                    updates.trySend(it)
-                }
+                local?.transcribe(audio, retry) { updates.trySend(it) }
+                    ?: client.transcribe(audio, hotwords, language)
             }
         } finally {
             updates.close()
             withContext(NonCancellable) { reader.join() }
         }
+    }
+
+    private fun commit(raw: String, previous: Int?, language: String): String {
+        val text = VoiceTranscriptionNormalizer.forInsertion(raw, previous, language)
+        if (text.isNotBlank()) {
+            service.commitText(text)
+            previewText = ""
+        } else {
+            clearPreviewText()
+        }
+        return text
+    }
+
+    private fun preview(raw: String, previous: Int?, language: String) {
+        val text = VoiceTranscriptionNormalizer.forInsertion(
+            VoiceTranscriptionNormalizer.preview(raw), previous, language
+        )
+        if (previewText == text) return
+        service.previewVoiceText(text)
+        previewText = text
     }
 
     private fun clearPreviewText() {
@@ -236,26 +273,19 @@ class VoiceInputController(
         voiceState = VoiceState.Idle
         ++generation
         if (clearPreview) clearPreviewText() else previewText = ""
-        recorder.abort(active.recording)
         active.worker.cancel()
+        recorder.abort(active.recording)
         scope.launch {
-            active.recording.writer.join()
-            active.worker.join()
+            awaitCleanup(active)
             processing = false
         }
     }
 
-    private fun missingRemoteKeyMessage(): Int? {
-        if (VoiceInputPreferences.isAvailable()) return null
-        return if (VoiceTranscriptionClient.isCurrentTimeZoneChina()) {
-            R.string.voice_input_missing_zhipu_key.takeIf {
-                VoiceInputPreferences.zhipuKey().isEmpty()
-            }
-        } else {
-            R.string.voice_input_missing_openai_key.takeIf {
-                VoiceInputPreferences.openAIKey().isEmpty()
-            }
-        }
+    private suspend fun awaitCleanup(active: ActiveSession) {
+        active.recording.writer.join()
+        active.worker.join()
+        active.recording.chunks.cancel()
+        withContext(Dispatchers.IO) { active.directory?.deleteRecursively() }
     }
 
     private fun showFailure(error: Throwable) {

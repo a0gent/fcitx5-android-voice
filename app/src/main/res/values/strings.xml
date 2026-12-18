@@ -200,9 +200,11 @@
     <string name="space_long_press_behavior">Space key long press behavior</string>
     <string name="space_behavior_voice_input">Voice input</string>
     <string name="voice_input_settings">Voice input</string>
-    <string name="voice_input_prefer_local">Prefer local MNN engine</string>
-    <string name="voice_input_prefer_local_summary">Use Qwen2.5-Omni-3B-MNN when installed, otherwise use the regional remote engine</string>
-    <string name="voice_input_local_model">Qwen2.5-Omni-3B-MNN model</string>
+    <string name="voice_input_prefer_local">Prefer local voice recognition</string>
+    <string name="voice_input_prefer_local_summary">Use the selected local model when installed, otherwise use the regional remote engine</string>
+    <string name="voice_input_local_model">Local voice model</string>
+    <string name="voice_input_model_files">Model files</string>
+    <string name="voice_input_model_download_size">Tap to download %1$s (Wi-Fi recommended)</string>
     <string name="voice_input_model_download">Tap to download 2.55 GiB (Wi-Fi recommended)</string>
     <string name="voice_input_model_downloading">Downloading local model… %1$d%%</string>
     <string name="voice_input_model_ready">Installed and ready</string>
@@ -210,7 +212,7 @@
     <string name="voice_input_openai_key">OpenAI API key</string>
     <string name="voice_input_zhipu_key">Zhipu API key</string>
     <string name="voice_input_hotwords">Hotwords</string>
-    <string name="voice_input_hotwords_summary">Separate hotwords with commas or new lines</string>
+    <string name="voice_input_hotwords_summary">Separate hotwords with commas or new lines. Applies to Qwen, Fun-ASR-Nano and remote engines.</string>
     <string name="voice_input_key_saved">Saved</string>
     <string name="voice_input_key_missing">Not configured</string>
     <string name="voice_input_listening">Listening… swipe up to cancel</string>
@@ -222,9 +224,9 @@
     <string name="voice_input_missing_zhipu_key">Set the Zhipu API key in Fcitx5 Voice settings</string>
     <string name="voice_input_failed">Voice input failed: %1$s</string>
     <string name="voice_input_empty">No speech recognized</string>
-    <string name="voice_input_keep_model_ready">Keep local voice model ready</string>
+    <string name="voice_input_keep_model_ready">Keep Qwen model ready</string>
     <string name="voice_input_keep_model_ready_summary">Raise process priority while idle to retain the loaded model in memory</string>
-    <string name="voice_input_keep_model_ready_unavailable">Install the local model and enable local engine first</string>
+    <string name="voice_input_keep_model_ready_unavailable">Select and install Qwen, then enable the local engine</string>
     <string name="voice_input_model_notification_channel">Voice model retention</string>
     <string name="voice_input_model_keeping_ready">Keeping local voice model ready for low-latency input</string>
     <string name="voice_input_release_model">Release model</string>

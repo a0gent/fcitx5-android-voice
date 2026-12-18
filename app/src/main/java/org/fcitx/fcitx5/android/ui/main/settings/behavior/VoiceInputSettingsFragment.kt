@@ -5,17 +5,20 @@ package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
 import android.os.Bundle
 import android.text.InputType
+import android.text.format.Formatter
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.EditTextPreference
+import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.input.voice.LocalVoiceModel
 import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelDownloader
+import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelOption
 import org.fcitx.fcitx5.android.input.voice.ModelKeepAliveService
 import org.fcitx.fcitx5.android.input.voice.VoiceInputPreferences
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
@@ -29,59 +32,104 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
 
     private fun createPreferences(screen: PreferenceScreen) {
         val context = screen.context
-        screen.addPreference(SwitchPreferenceCompat(context).apply {
+        val preferLocal = SwitchPreferenceCompat(context).apply {
             key = VoiceInputPreferences.PreferLocal
-            title = context.getString(R.string.voice_input_prefer_local)
-            summary = context.getString(R.string.voice_input_prefer_local_summary)
+            setTitle(R.string.voice_input_prefer_local)
+            setSummary(R.string.voice_input_prefer_local_summary)
             setDefaultValue(true)
             isIconSpaceReserved = false
-        })
-        screen.addPreference(Preference(context).apply {
-            title = context.getString(R.string.voice_input_local_model)
-            summary = localModelSummary()
+        }
+        val selector = ListPreference(context).apply {
+            key = VoiceInputPreferences.LocalModel
+            setTitle(R.string.voice_input_local_model)
+            entries = LocalVoiceModelOption.entries.map { it.displayName }.toTypedArray()
+            entryValues = LocalVoiceModelOption.entries.map { it.id }.toTypedArray()
+            setDefaultValue(LocalVoiceModelOption.Qwen.id)
+            summaryProvider = Preference.SummaryProvider<ListPreference> {
+                LocalVoiceModelOption.fromId(it.value).displayName
+            }
             isIconSpaceReserved = false
-            setOnPreferenceClickListener {
-                if (!LocalVoiceModel.isReady() && isEnabled) {
-                    isEnabled = false
-                    lifecycleScope.launch {
-                        runCatching {
-                            withContext(Dispatchers.IO) {
-                                LocalVoiceModelDownloader.download { downloaded, total ->
-                                    val percent = downloaded * 100 / total
-                                    lifecycleScope.launch {
-                                        summary = getString(R.string.voice_input_model_downloading, percent)
-                                    }
-                                }
-                            }
-                        }.onSuccess {
-                            summary = localModelSummary()
-                        }.onFailure {
-                            summary = getString(R.string.voice_input_model_download_failed, it.message)
-                        }
-                        isEnabled = true
-                    }
-                }
-                true
-            }
-        })
-        val keepAliveAvailable = LocalVoiceModel.isReady() && VoiceInputPreferences.preferLocal()
-        screen.addPreference(SwitchPreferenceCompat(context).apply {
+        }
+        val download = Preference(context).apply {
+            setTitle(R.string.voice_input_model_files)
+            isIconSpaceReserved = false
+        }
+        val keepAlive = SwitchPreferenceCompat(context).apply {
             key = VoiceInputPreferences.KeepModelReady
-            title = context.getString(R.string.voice_input_keep_model_ready)
-            summary = if (keepAliveAvailable) {
-                context.getString(R.string.voice_input_keep_model_ready_summary)
-            } else {
-                context.getString(R.string.voice_input_keep_model_ready_unavailable)
-            }
+            setTitle(R.string.voice_input_keep_model_ready)
             setDefaultValue(false)
-            isEnabled = keepAliveAvailable
             isIconSpaceReserved = false
             setOnPreferenceChangeListener { _, newValue ->
                 if (newValue == true) ModelKeepAliveService.start(context)
                 else ModelKeepAliveService.stop(context)
                 true
             }
-        })
+        }
+        fun refresh() {
+            download.summary = localModelSummary(VoiceInputPreferences.localModel())
+            keepAlive.isEnabled = VoiceInputPreferences.readyLocalModel() == LocalVoiceModelOption.Qwen
+            keepAlive.setSummary(
+                if (keepAlive.isEnabled) R.string.voice_input_keep_model_ready_summary
+                else R.string.voice_input_keep_model_ready_unavailable
+            )
+        }
+        fun applyLocalSelection() {
+            refresh()
+            if (!VoiceInputPreferences.keepModelReady()) return
+            if (keepAlive.isEnabled) ModelKeepAliveService.start(context)
+            else ModelKeepAliveService.suspendForBackendSwitch(context)
+        }
+        screen.addPreference(preferLocal)
+        screen.addPreference(selector)
+        screen.addPreference(download)
+        screen.addPreference(keepAlive)
+        refresh()
+        preferLocal.setOnPreferenceChangeListener { _, value ->
+            preferLocal.isChecked = value == true
+            applyLocalSelection()
+            false
+        }
+        selector.setOnPreferenceChangeListener { _, value ->
+            selector.value = value as String
+            applyLocalSelection()
+            false
+        }
+        download.setOnPreferenceClickListener {
+            val model = VoiceInputPreferences.localModel()
+            if (!model.isReady()) {
+                download.isEnabled = false
+                selector.isEnabled = false
+                lifecycleScope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            var previousPercent = -1L
+                            LocalVoiceModelDownloader.download(model) { downloaded, total ->
+                                val percent = downloaded * 100 / total
+                                if (percent != previousPercent) {
+                                    previousPercent = percent
+                                    withContext(Dispatchers.Main) {
+                                        download.summary = context.getString(
+                                            R.string.voice_input_model_downloading, percent
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        refresh()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        download.summary = context.getString(
+                            R.string.voice_input_model_download_failed, failure.message
+                        )
+                    } finally {
+                        download.isEnabled = true
+                        selector.isEnabled = true
+                    }
+                }
+            }
+            true
+        }
         screen.addPreference(secretPreference(R.string.voice_input_openai_key, VoiceInputPreferences.OpenAIKey))
         screen.addPreference(secretPreference(R.string.voice_input_zhipu_key, VoiceInputPreferences.ZhipuKey))
         screen.addPreference(EditTextPreference(context).apply {
@@ -97,10 +145,13 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
         })
     }
 
-    private fun localModelSummary() = getString(
-        if (LocalVoiceModel.isReady()) R.string.voice_input_model_ready
-        else R.string.voice_input_model_download
-    )
+    private fun localModelSummary(model: LocalVoiceModelOption): String =
+        if (model.isReady()) getString(R.string.voice_input_model_ready)
+        else if (model == LocalVoiceModelOption.Qwen) getString(R.string.voice_input_model_download)
+        else getString(
+            R.string.voice_input_model_download_size,
+            Formatter.formatFileSize(requireContext(), model.download.size)
+        )
 
     private fun secretPreference(title: Int, keyValue: String) =
         EditTextPreference(requireContext()).apply {
