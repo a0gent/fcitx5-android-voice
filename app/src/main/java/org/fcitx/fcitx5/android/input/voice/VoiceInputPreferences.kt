@@ -17,7 +17,6 @@ object VoiceInputPreferences {
     const val OpenAIKey = "voice_input_openai_key"
     internal const val OpenAIBaseUrl = "voice_input_openai_base_url"
     internal const val OpenAIAudioModel = "voice_input_openai_audio_model"
-    internal const val QwenPrompt = "voice_input_qwen_prompt"
     internal const val OpenAIPrompt = "voice_input_openai_prompt"
     const val ZhipuKey = "voice_input_zhipu_key"
     const val Hotwords = "voice_input_hotwords"
@@ -47,14 +46,16 @@ object VoiceInputPreferences {
                 prefs.getString(LegacyAsrEngine, null)
             )
             else -> {
-                val localModel = LocalVoiceModelOption.fromId(prefs.getString(LegacyLocalModel, null))
+                val savedLocalModel = prefs.getString(LegacyLocalModel, null)
+                val localModel = LocalVoiceModelOption.fromId(savedLocalModel)
                 val useZhipu = TimeZone.getDefault().id in chinaTimeZones
                 val remoteKey = if (useZhipu) zhipuKey() else openAIKey()
                 val modelReady = localModel.isReady()
                 if (prefs.contains(LegacyPreferLocal) || prefs.contains(LegacyLocalModel) || modelReady || remoteKey.isNotEmpty()) {
                     val preferLocal = prefs.getBoolean(LegacyPreferLocal, true)
-                    // Keep the route that the pre-topology preferences would actually use.
-                    val useLocal = preferLocal && (remoteKey.isEmpty() || modelReady)
+                    // Fall back to the default local engine if the saved local engine was removed.
+                    val missingEngine = savedLocalModel != null && savedLocalModel != localModel.id
+                    val useLocal = preferLocal && (remoteKey.isEmpty() || modelReady || missingEngine)
                     VoiceEngine.fromLegacy(useLocal, localModel, useZhipu)
                 } else {
                     VoiceEngine.SenseVoiceSmall
@@ -86,8 +87,6 @@ object VoiceInputPreferences {
 
     private fun setting(key: String, default: String) =
         preferences.getString(key, null).orEmpty().trim().ifEmpty { default }
-
-    internal fun qwenPrompt() = setting(QwenPrompt, "")
 
     internal fun openAIKey() = setting(OpenAIKey, "")
 

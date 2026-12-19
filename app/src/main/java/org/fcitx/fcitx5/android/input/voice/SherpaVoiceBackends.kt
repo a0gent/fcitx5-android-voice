@@ -149,7 +149,7 @@ internal object FunAsrNanoVoiceBackend : LocalVoiceBackend.Segmented {
 }
 
 private fun SherpaRecognizerCache.Lease<OfflineRecognizer>.asSegmentRecognizer() = object : SegmentRecognizer {
-    override fun transcribe(audio: File, onPartial: (String) -> Unit): String {
+    override fun transcribe(audio: File): String {
         val wave = WaveReader.readWave(audio.absolutePath)
         val stream = recognizer.createStream()
         return try {

@@ -21,7 +21,6 @@ import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.input.voice.DownloadableVoiceModel
 import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelDownloader
-import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelOption
 import org.fcitx.fcitx5.android.input.voice.ModelKeepAliveService
 import org.fcitx.fcitx5.android.input.voice.VoiceEngine
 import org.fcitx.fcitx5.android.input.voice.VoiceInputPreferences
@@ -110,11 +109,10 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
         val openAIAudio = textPreference(R.string.voice_input_openai_audio_model, VoiceInputPreferences.OpenAIAudioModel,
             VoiceInputPreferences.DefaultOpenAIAudioModel)
         val zhipuKey = secretPreference(R.string.voice_input_zhipu_key, VoiceInputPreferences.ZhipuKey)
-        val qwenPrompt = promptPreference(VoiceInputPreferences.QwenPrompt)
         val openAIPrompt = promptPreference(VoiceInputPreferences.OpenAIPrompt)
         listOf(
             engine, modelFiles, keepAlive,
-            openAIBase, openAIKey, openAIAudio, zhipuKey, qwenPrompt, openAIPrompt, silence, hotwords
+            openAIBase, openAIKey, openAIAudio, zhipuKey, openAIPrompt, silence, hotwords
         ).forEach(asrStage::addPreference)
         listOf(postModel, postFiles).forEach(postStage::addPreference)
 
@@ -153,7 +151,6 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
             openAIAudio.isVisible = usesOpenAI
             openAIPrompt.isVisible = usesOpenAI
             zhipuKey.isVisible = selected == VoiceEngine.Zhipu
-            qwenPrompt.isVisible = selected == VoiceEngine.Qwen
             silence.isVisible = selected.usesSilenceInterval
             hotwords.isVisible = selected.usesHotwords
         }
@@ -214,7 +211,7 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
                     ModelKeepAliveService.updateSelection(context)
                 }
                 VoiceInputPreferences.KeepModelReady, VoiceInputPreferences.PostProcessingModel -> refresh()
-                VoiceInputPreferences.Hotwords, VoiceInputPreferences.QwenPrompt -> {
+                VoiceInputPreferences.Hotwords -> {
                     if (VoiceInputPreferences.keepModelReady()) ModelKeepAliveService.start(context)
                 }
             }
@@ -248,7 +245,6 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
 
     private fun localModelSummary(context: Context, model: DownloadableVoiceModel): String =
         if (model.isReady()) context.getString(R.string.voice_input_model_ready)
-        else if (model == LocalVoiceModelOption.Qwen) context.getString(R.string.voice_input_model_download)
         else context.getString(
             R.string.voice_input_model_download_size,
             Formatter.formatFileSize(context, model.download.size)

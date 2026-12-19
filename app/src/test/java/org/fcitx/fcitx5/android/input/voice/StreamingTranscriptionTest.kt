@@ -68,9 +68,9 @@ class StreamingTranscriptionTest {
     }
 
     @Test
-    fun existingAndUnknownPreferenceValuesSelectQwen() {
-        assertEquals(LocalVoiceModelOption.Qwen, LocalVoiceModelOption.fromId(null))
-        assertEquals(LocalVoiceModelOption.Qwen, LocalVoiceModelOption.fromId("unknown"))
+    fun missingAndUnknownPreferenceValuesSelectSenseVoice() {
+        assertEquals(LocalVoiceModelOption.SenseVoiceSmall, LocalVoiceModelOption.fromId(null))
+        assertEquals(LocalVoiceModelOption.SenseVoiceSmall, LocalVoiceModelOption.fromId("unknown"))
         assertTrue(LocalVoiceModelOption.fromId("zipformer-zh-en").backend is LocalVoiceBackend.Streaming)
         assertTrue(LocalVoiceModelOption.fromId("sense-voice-small-int8").backend is LocalVoiceBackend.Segmented)
         assertTrue(LocalVoiceModelOption.fromId("fun-asr-nano-2512").backend is LocalVoiceBackend.Segmented)

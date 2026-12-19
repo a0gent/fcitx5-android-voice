@@ -221,11 +221,9 @@
     <string name="voice_input_openai_audio_model">OpenAI audio model name</string>
     <string name="voice_input_missing_local_model">Download the selected voice model in Fcitx5 Voice settings: %1$s</string>
     <string name="voice_input_model_sense_voice">SenseVoiceSmall int8 (sherpa-onnx) (Fast · ~350–600 MB RAM)</string>
-    <string name="voice_input_model_qwen">Qwen2.5-Omni-3B-MNN (MNN) (Slow · ~3–4 GB RAM)</string>
     <string name="voice_input_model_fun_asr">Fun-ASR-Nano 2512 (sherpa-onnx) (Medium · ~1.2–2 GB RAM)</string>
     <string name="voice_input_model_zipformer">Streaming Zipformer zh-en (sherpa-onnx) (Fast · ~250–400 MB RAM)</string>
     <string name="voice_input_model_download_size">Tap to download %1$s (Wi-Fi recommended)</string>
-    <string name="voice_input_model_download">Tap to download 2.55 GiB (Wi-Fi recommended)</string>
     <string name="voice_input_model_downloading">Downloading local model… %1$d%%</string>
     <string name="voice_input_model_ready">Installed and ready</string>
     <string name="voice_input_model_download_failed">Download failed: %1$s (tap to resume)</string>

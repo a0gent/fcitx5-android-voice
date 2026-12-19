@@ -5,21 +5,6 @@ project(fcitx5-android VERSION ${VERSION_NAME})
 # For reproducible build
 add_link_options("LINKER:--hash-style=gnu,--build-id=none")
 
-set(MNN_BUILD_LLM ON CACHE BOOL "" FORCE)
-set(MNN_BUILD_LLM_OMNI ON CACHE BOOL "" FORCE)
-set(MNN_LLM_BUILD_DEMO OFF CACHE BOOL "" FORCE)
-set(MNN_LLM_BUILD_TEST OFF CACHE BOOL "" FORCE)
-set(LLM_SUPPORT_HTTP_RESOURCE OFF CACHE BOOL "" FORCE)
-set(MNN_BUILD_TEST OFF CACHE BOOL "" FORCE)
-set(MNN_BUILD_BENCHMARK OFF CACHE BOOL "" FORCE)
-set(MNN_BUILD_CONVERTER OFF CACHE BOOL "" FORCE)
-set(MNN_BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
-set(MNN_SEP_BUILD OFF CACHE BOOL "" FORCE)
-set(MNN_USE_LOGCAT ON CACHE BOOL "" FORCE)
-set(MNN_ARM82 ON CACHE BOOL "" FORCE)
-set(MNN_BUILD_FOR_ANDROID_COMMAND ON CACHE BOOL "" FORCE)
-add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/MNN" "${CMAKE_CURRENT_BINARY_DIR}/mnn")
-
 # Keep the CPU-only GGUF runtime private to native-lib.
 function(add_voice_llama)
     set(BUILD_SHARED_LIBS OFF)
@@ -74,11 +59,7 @@ add_library(pinyin-customphrase STATIC "${CHINESE_ADDONS_PINYIN_DIR}/customphras
 target_include_directories(pinyin-customphrase INTERFACE "${CHINESE_ADDONS_PINYIN_DIR}")
 target_link_libraries(pinyin-customphrase PRIVATE Fcitx5::Utils LibIME::Core)
 
-add_library(native-lib SHARED native-lib.cpp voice_mnn_jni.cpp voice_llama_jni.cpp voice_vad_jni.cpp androidaddonloader/androidaddonloader.cpp)
-target_include_directories(native-lib PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/MNN/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/MNN/transformers/llm/engine/include"
-        )
+add_library(native-lib SHARED native-lib.cpp voice_llama_jni.cpp androidaddonloader/androidaddonloader.cpp)
 target_link_libraries(native-lib
         log
         libuv::uv_a
@@ -93,7 +74,6 @@ target_link_libraries(native-lib
         LibIME::Pinyin
         LibIME::Table
         pinyin-customphrase
-        MNN
         llama
         )
 

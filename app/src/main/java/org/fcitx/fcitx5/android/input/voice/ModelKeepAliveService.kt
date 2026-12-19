@@ -154,7 +154,6 @@ class ModelKeepAliveService : Service() {
 
         private fun releaseUnusedModels(model: LocalVoiceModelOption?) {
             synchronized(modelLock) {
-                if (model != LocalVoiceModelOption.Qwen) LocalMnnEngine.unload()
                 SherpaRecognizerCaches.releaseExcept(model)
             }
         }
@@ -171,17 +170,13 @@ class ModelKeepAliveService : Service() {
             if (model == VoiceInputPreferences.selectedAsr().localModel) updateSelection(context)
             recognitionSession.withLock {
                 synchronized(modelLock) {
-                    if (model == LocalVoiceModelOption.Qwen) LocalMnnEngine.unload()
-                    else SherpaRecognizerCaches.release(model)
+                    SherpaRecognizerCaches.release(model)
                 }
             }
         }
 
         private fun prewarmModel(model: LocalVoiceModelOption) {
             when (model) {
-                LocalVoiceModelOption.Qwen -> LocalMnnEngine.prewarm(
-                    LocalMnnEngine.systemPrompt(VoiceInputPreferences.hotwords(), VoiceInputPreferences.qwenPrompt())
-                )
                 LocalVoiceModelOption.SenseVoiceSmall -> SherpaRecognizerCaches.offline.prewarm(
                     SherpaCacheKey(model),
                     SenseVoiceSmallVoiceBackend::createRecognizer

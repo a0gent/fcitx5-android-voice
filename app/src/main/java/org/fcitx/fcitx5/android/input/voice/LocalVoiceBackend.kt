@@ -17,7 +17,7 @@ internal sealed interface LocalVoiceBackend {
 }
 
 internal interface SegmentRecognizer : Closeable {
-    fun transcribe(audio: File, onPartial: (String) -> Unit): String
+    fun transcribe(audio: File): String
 }
 
 internal interface StreamingRecognizer : Closeable {
@@ -26,15 +26,3 @@ internal interface StreamingRecognizer : Closeable {
 }
 
 internal data class StreamingResult(val text: String, val endpoint: Boolean)
-
-internal object MnnVoiceBackend : LocalVoiceBackend.Segmented {
-    override fun open(hotwords: List<String>): SegmentRecognizer {
-        LocalMnnEngine.beginSession(hotwords, VoiceInputPreferences.qwenPrompt())
-        return object : SegmentRecognizer {
-            override fun transcribe(audio: File, onPartial: (String) -> Unit) =
-                LocalMnnEngine.transcribe(audio, onPartial)
-
-            override fun close() = LocalMnnEngine.endSession()
-        }
-    }
-}

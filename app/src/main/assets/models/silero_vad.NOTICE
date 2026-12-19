@@ -3,8 +3,6 @@ Copyright (c) 2021-present Silero Team
 License: MIT
 Source: https://github.com/snakers4/silero-vad/tree/867c2aa692646a1f1de3e94a15c9dd9f614c0acb
 Source ONNX SHA-256: 1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3
-Converted with MNN 3.6.1.
-MNN SHA-256: 1117579f8556aae236dfd8922bbd173ee42b6fcb55d4e5ed91333a2870dadba9
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

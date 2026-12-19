@@ -217,11 +217,9 @@
     <string name="voice_input_openai_audio_model">OpenAI 音频模型名</string>
     <string name="voice_input_missing_local_model">请在 Fcitx5 语音输入设置中下载所选模型：%1$s</string>
     <string name="voice_input_model_sense_voice">SenseVoiceSmall int8 (sherpa-onnx)（快 · 约 350–600 MB 内存）</string>
-    <string name="voice_input_model_qwen">Qwen2.5-Omni-3B-MNN（MNN）（慢 · 约 3–4 GB 内存）</string>
     <string name="voice_input_model_fun_asr">Fun-ASR-Nano 2512 (sherpa-onnx)（中 · 约 1.2–2 GB 内存）</string>
     <string name="voice_input_model_zipformer">Streaming Zipformer zh-en (sherpa-onnx)（快 · 约 250–400 MB 内存）</string>
     <string name="voice_input_model_download_size">点按下载 %1$s（建议使用 Wi-Fi）</string>
-    <string name="voice_input_model_download">点按下载 2.55 GiB（建议使用 Wi-Fi）</string>
     <string name="voice_input_model_downloading">正在下载本地模型… %1$d%%</string>
     <string name="voice_input_model_ready">已安装，可以使用</string>
     <string name="voice_input_model_download_failed">下载失败：%1$s（点按继续）</string>

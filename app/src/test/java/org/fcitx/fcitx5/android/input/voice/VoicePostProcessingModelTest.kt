@@ -17,7 +17,7 @@ class VoicePostProcessingModelTest {
         assertTrue(models.none { VoiceEngine.fromId(it.id) != null })
         assertEquals(models.size, models.map { it.id }.toSet().size)
         assertEquals(listOf(573_126_848L, 840_136_512L, 1_348_432_160L, 1_312_164_352L), models.map { it.download.size })
-        assertTrue(models.all { it.download.files.single().sha256?.matches(Regex("[a-f0-9]{64}")) == true })
+        assertTrue(models.all { it.download.files.single().sha256.matches(Regex("[a-f0-9]{64}")) })
     }
 
     @Test

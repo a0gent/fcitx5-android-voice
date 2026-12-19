@@ -78,7 +78,7 @@ class SherpaOfflineRecognizerCacheTest {
         cache.acquire(senseVoice, keepReady) { error("unexpected reload") }.use {
             assertSame(recognizer, it.recognizer)
         }
-        cache.releaseExcept(LocalVoiceModelOption.Qwen)
+        cache.releaseExcept(LocalVoiceModelOption.FunAsrNano)
         assertEquals(listOf(recognizer), released)
     }
 
@@ -115,9 +115,9 @@ class SherpaOfflineRecognizerCacheTest {
     @Test
     fun `model picker starts with SenseVoice and preserves existing id fallback`() {
         assertEquals(
-            listOf("sense-voice-small-int8", "qwen-mnn", "fun-asr-nano-2512", "zipformer-zh-en"),
+            listOf("sense-voice-small-int8", "fun-asr-nano-2512", "zipformer-zh-en"),
             LocalVoiceModelOption.entries.map { it.id }
         )
-        assertEquals(LocalVoiceModelOption.Qwen, LocalVoiceModelOption.fromId(null))
+        assertEquals(LocalVoiceModelOption.SenseVoiceSmall, LocalVoiceModelOption.fromId(null))
     }
 }

@@ -13,8 +13,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.flow
@@ -220,7 +218,9 @@ class VoiceInputController(
             for (audio in recording.chunks) {
                 try {
                     val raw = when {
-                        local != null -> transcribeLocal(audio, checkNotNull(local), language, request.engine == VoiceEngine.Qwen)
+                        local != null -> withContext(Dispatchers.IO) {
+                            checkNotNull(local).transcribe(audio)
+                        }
                         request.engine == VoiceEngine.OpenAI -> withContext(Dispatchers.IO) {
                             client.transcribeWithOpenAI(audio, request.hotwords, request.openAI)
                         }
@@ -240,30 +240,6 @@ class VoiceInputController(
             }
         } finally {
             withContext(NonCancellable + Dispatchers.IO) { local?.close() }
-        }
-    }
-
-    private suspend fun transcribeLocal(
-        audio: File,
-        recognizer: SegmentRecognizer,
-        language: String,
-        showPreview: Boolean
-    ): String = coroutineScope {
-        if (!showPreview) {
-            return@coroutineScope withContext(Dispatchers.IO) { recognizer.transcribe(audio) {} }
-        }
-        val previous = service.getCodePointBeforeVoiceInsertion()
-        val updates = Channel<String>(Channel.CONFLATED)
-        val reader = launch {
-            for (raw in updates) preview(raw, previous, language)
-        }
-        try {
-            withContext(Dispatchers.IO) {
-                recognizer.transcribe(audio) { updates.trySend(it) }
-            }
-        } finally {
-            updates.close()
-            withContext(NonCancellable) { reader.join() }
         }
     }
 

@@ -134,11 +134,6 @@ class Runner:
         return "".join(c for c in text.replace("三点", "3点")
             if not c.isspace() and not unicodedata.category(c).startswith("P"))
 
-    @staticmethod
-    def mnn_performance(line):
-        fields = dict(re.findall(r"(audio_us|prefill_us|decode_us|ttfa_us|sample_us|prompt_len|gen_seq_len)=(-?\d+)", line))
-        return {name: int(value) for name, value in fields.items()}
-
     def trial(self, index):
         if index > 1:
             root = self.ui()
@@ -161,7 +156,7 @@ class Runner:
         preview_before_commit = False
         while time.monotonic() < deadline:
             lines = self.lines[offset:]
-            if any("Voice input failed" in s or "MNN response error" in s for s in lines):
+            if any("Voice input failed" in s for s in lines):
                 raise RuntimeError("Voice recognition failed; see device.log")
             queued = [s for s in lines if "Voice segment queued:" in s]
             commits = [s for s in lines if "Voice segment committed:" in s]
@@ -182,10 +177,7 @@ class Runner:
         root = self.ui()
         text = self.editor(root).get("text", "")
         committed_text = "".join(s.split(" text=", 1)[1].strip() for s in commits)
-        requests = [s for s in lines if "MNN request:" in s]
-        responses = [s for s in lines if "MNN response:" in s]
         previews = [s for s in lines if "Voice segment first preview:" in s]
-        performances = [self.mnn_performance(s) for s in lines if "MNN performance:" in s]
         result = dict(trial=index, text=text,
             ui_matches_commit=text == committed_text,
             content_match=self.comparable(text) == self.comparable(self.args.text),
@@ -194,10 +186,7 @@ class Runner:
             stop_to_commit_s=round(self.stamp(commits[-1]) - self.stamp(stops[-1]), 3),
             segment_count=len(queued),
             stop_to_first_preview_s=round(self.stamp(previews[0]) - self.stamp(stops[-1]), 3) if previews else None,
-            first_preview_to_commit_s=round(self.stamp(commits[-1]) - self.stamp(previews[0]), 3) if previews else None,
-            request_to_response_s=[round(self.stamp(b) - self.stamp(a), 3)
-                for a, b in zip(requests, responses)],
-            mnn_performance=performances[-1] if performances else None)
+            first_preview_to_commit_s=round(self.stamp(commits[-1]) - self.stamp(previews[0]), 3) if previews else None)
         self.results.append(result)
         print(json.dumps(result, ensure_ascii=False), flush=True)
 

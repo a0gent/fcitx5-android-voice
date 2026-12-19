@@ -31,7 +31,6 @@ internal object LocalVoiceModelDownloader {
                 if (!target.isFile || target.length() != item.size) {
                     val pending = item.pending(directory)
                     pending.parentFile?.mkdirs()
-                    // Keep partially downloaded files from previous Qwen builds resumable.
                     if (!pending.exists() && target.isFile && target.length() < item.size) {
                         check(target.renameTo(pending)) { "Could not resume ${item.name}" }
                     }
@@ -42,7 +41,7 @@ internal object LocalVoiceModelDownloader {
                         }
                     }
                     check(pending.length() == item.size) { "Incomplete model file ${item.name}" }
-                    if (item.sha256 != null && sha256(pending) != item.sha256) {
+                    if (sha256(pending) != item.sha256) {
                         pending.delete()
                         error("SHA-256 mismatch for ${item.name}")
                     }

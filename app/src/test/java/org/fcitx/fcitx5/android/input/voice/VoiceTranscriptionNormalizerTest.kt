@@ -8,7 +8,7 @@ import org.junit.Test
 
 class VoiceTranscriptionNormalizerTest {
     @Test
-    fun removesQwenChineseWrapperAndTerminalToken() {
+    fun removesChineseWrapperAndTerminalToken() {
         val raw = "上传的音频内容是“上滑取消，我已经验证过了能工作”。" +
             "如果还有其他需要处理的音频内容，你可以随时告诉我哦。<eop>"
 

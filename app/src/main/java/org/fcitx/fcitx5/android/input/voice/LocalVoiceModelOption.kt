@@ -14,20 +14,18 @@ internal enum class LocalVoiceModelOption(
     val backend: LocalVoiceBackend
 ) : DownloadableVoiceModel {
     SenseVoiceSmall("sense-voice-small-int8", R.string.voice_input_model_sense_voice, SenseVoiceSmallVoiceBackend),
-    Qwen("qwen-mnn", R.string.voice_input_model_qwen, MnnVoiceBackend),
     FunAsrNano("fun-asr-nano-2512", R.string.voice_input_model_fun_asr, FunAsrNanoVoiceBackend),
     Zipformer("zipformer-zh-en", R.string.voice_input_model_zipformer, ZipformerVoiceBackend);
 
     override val download: VoiceModelDownload
         get() = when (this) {
-            Qwen -> qwenDownload
             SenseVoiceSmall -> senseVoiceSmallDownload
             Zipformer -> zipformerDownload
             FunAsrNano -> funAsrNanoDownload
         }
 
     companion object {
-        fun fromId(id: String?) = entries.firstOrNull { it.id == id } ?: Qwen
+        fun fromId(id: String?) = entries.firstOrNull { it.id == id } ?: SenseVoiceSmall
     }
 }
 
@@ -52,15 +50,9 @@ internal data class VoiceModelDownload(
     val size = files.sumOf { it.size }
 }
 
-internal data class ModelDownloadFile(val name: String, val size: Long, val sha256: String? = null) {
+internal data class ModelDownloadFile(val name: String, val size: Long, val sha256: String) {
     fun pending(directory: File) = directory.resolve("$name.part")
 }
-
-private val qwenDownload = VoiceModelDownload(
-    directoryName = "Qwen2.5-Omni-3B-MNN",
-    baseUrl = "https://huggingface.co/taobao-mnn/Qwen2.5-Omni-3B-MNN/resolve/00dc2e9131a4bb325b43a47f4210dd6450116687",
-    files = LocalVoiceModel.Files.map { ModelDownloadFile(it.name, it.size) }
-)
 
 private val senseVoiceSmallDownload = VoiceModelDownload(
     directoryName = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",

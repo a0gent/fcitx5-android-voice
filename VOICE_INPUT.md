@@ -23,14 +23,14 @@ upstream keyboard and input engines intact.
 | Fun-ASR-Nano (2512) | sherpa-onnx, 963 MiB INT8, optional hotwords. [Model files](https://huggingface.co/csukuangfj/sherpa-onnx-funasr-nano-int8-2025-12-30/tree/6f16bd378457e13f36ccf3910df9017f96c346fb) |
 | Streaming Zipformer (zh-en) | sherpa-onnx, 189 MiB INT8, with interim composing text. [Model files](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20/tree/98590b7ed6443e77b714204da2757d75e1a642f4) |
 | Zhipu `glm-asr-2512` | Remote ASR, with its own API key and optional hotwords. |
-| Qwen2.5-Omni-3B-MNN | MNN, 2.55 GiB, with interim composing text, optional hotwords and an optional transcription prompt. [Model files](https://huggingface.co/taobao-mnn/Qwen2.5-Omni-3B-MNN/tree/00dc2e9131a4bb325b43a47f4210dd6450116687) |
 | OpenAI-compatible audio model | Remote transcription via the configured Base URL and API key. Defaults to `gpt-audio-1.5`. Supports hotwords and an optional transcription prompt. |
 
-Existing installations retain their ASR selection. **Keep local model ready**
+Existing installations retain their ASR selection when the engine is available.
+Removed local engine selections fall back to SenseVoiceSmall. **Keep local model ready**
 preloads the selected installed local ASR model and runs a foreground service
 to help keep it in memory.
 
-**Auto-split silence interval** controls Silero VAD segmentation for WAV-based
+**Auto-split silence interval** controls sherpa-onnx Silero VAD segmentation for WAV-based
 routes. It offers 500, 800, 1200, 1500 and 2000 ms and defaults to 800 ms. WAV
 recording has a 30-second limit and cached recordings are deleted after use.
 Zipformer records PCM in memory, uses its own endpoint detector, and has no
@@ -54,7 +54,7 @@ the transcript and applies the existing insertion punctuation before
 committing the result.
 
 Model downloads resume into the app's `files/models/` directory. The app
-checks the file size and the pinned SHA-256 where available.
+checks the file size and the pinned SHA-256.
 
 ## Build
 
@@ -67,7 +67,6 @@ cd fcitx5-android-voice
 BUILD_ABI=arm64-v8a ./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
 
-MNN and llama.cpp are pinned Git submodules. The application fork remains
-LGPL-2.1-or-later, MNN retains its Apache-2.0 license, and llama.cpp retains its
-MIT license. Gradle downloads and verifies the pinned
+llama.cpp is a pinned Git submodule and retains its MIT license. The
+application fork remains LGPL-2.1-or-later. Gradle downloads and verifies the pinned
 [sherpa-onnx v2.0.4 Android AAR](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4).

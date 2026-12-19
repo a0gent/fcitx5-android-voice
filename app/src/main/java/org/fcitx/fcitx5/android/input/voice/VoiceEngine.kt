@@ -15,20 +15,19 @@ internal enum class VoiceEngine(
     FunAsrNano(LocalVoiceModelOption.FunAsrNano),
     Zipformer(LocalVoiceModelOption.Zipformer),
     Zhipu("zhipu", R.string.voice_input_model_zhipu),
-    Qwen(LocalVoiceModelOption.Qwen),
     OpenAI("openai", R.string.voice_input_model_openai);
 
     constructor(model: LocalVoiceModelOption) : this(model.id, model.label, model)
 
-    val usesHotwords get() = this == Qwen || this == OpenAI || this == Zhipu || this == FunAsrNano
+    val usesHotwords get() = this == OpenAI || this == Zhipu || this == FunAsrNano
     val usesSilenceInterval get() = localModel?.backend !is LocalVoiceBackend.Streaming
 
     companion object {
         fun fromId(id: String?): VoiceEngine? = entries.firstOrNull { it.id == id }
 
         fun fromTopology(mode: String?, audioProvider: String?, asrEngine: String?): VoiceEngine = when (mode) {
-            "asr-only", "asr-correction" -> fromId(asrEngine)?.takeUnless { it == Qwen || it == OpenAI } ?: SenseVoiceSmall
-            else -> if (audioProvider == "openai") OpenAI else Qwen
+            "asr-only", "asr-correction" -> fromId(asrEngine)?.takeUnless { it == OpenAI } ?: SenseVoiceSmall
+            else -> if (audioProvider == "openai") OpenAI else SenseVoiceSmall
         }
 
         fun fromLegacy(preferLocal: Boolean, localModel: LocalVoiceModelOption, preferZhipu: Boolean): VoiceEngine = when {
