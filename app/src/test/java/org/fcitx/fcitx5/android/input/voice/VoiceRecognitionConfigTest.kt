@@ -11,54 +11,43 @@ import org.junit.Test
 
 class VoiceRecognitionConfigTest {
     @Test
-    fun audioLlmIgnoresTheSavedAsrAndCorrectionProviders() {
-        val local = VoiceRecognitionConfig(asr = VoiceAsr.Zhipu, textProvider = VoiceLlmProvider.OpenAI)
+    fun audioLlmIgnoresTheSavedAsrEngine() {
+        val local = VoiceRecognitionConfig(asr = VoiceAsr.Zhipu)
         assertEquals(LocalVoiceModelOption.Qwen, local.captureModel)
-        assertEquals(setOf(LocalVoiceModelOption.Qwen), local.localModels)
         assertNull(local.activeAsr)
-        assertNull(local.correction)
         assertFalse(local.usesZhipu)
         assertFalse(local.usesOpenAI)
+        assertTrue(local.usesHotwords)
         assertTrue(local.usesSilenceInterval)
 
         val remote = local.copy(audioProvider = VoiceLlmProvider.OpenAI)
-        assertTrue(remote.localModels.isEmpty())
+        assertNull(remote.captureModel)
         assertTrue(remote.usesOpenAI)
     }
 
     @Test
-    fun correctedAsrUsesBothSelectedStagesAndKeepsBothLocalModels() {
+    fun pureAsrUsesOnlyTheSelectedEngine() {
         for (asr in VoiceAsr.entries) {
-            for (text in VoiceLlmProvider.entries) {
-                val selection = VoiceRecognitionConfig(VoiceRecognitionMode.AsrWithCorrection, asr = asr, textProvider = text)
-                assertNull(selection.audioLlm)
-                assertEquals(asr, selection.activeAsr)
-                assertEquals(text, selection.correction)
-                assertEquals(asr.localModel, selection.captureModel)
-                val expectedModels = setOfNotNull(
-                    asr.localModel, LocalVoiceModelOption.Qwen.takeIf { text == VoiceLlmProvider.Local }
-                )
-                assertEquals(expectedModels, selection.localModels)
-                assertTrue(selection.usesHotwords)
-                assertEquals(text == VoiceLlmProvider.OpenAI, selection.usesOpenAI)
-                assertEquals(asr == VoiceAsr.Zhipu, selection.usesZhipu)
-                assertEquals(asr != VoiceAsr.Zipformer, selection.usesSilenceInterval)
-            }
+            val selection = VoiceRecognitionConfig(VoiceRecognitionMode.AsrOnly, VoiceLlmProvider.OpenAI, asr)
+            assertNull(selection.audioLlm)
+            assertEquals(asr, selection.activeAsr)
+            assertEquals(asr.localModel, selection.captureModel)
+            assertFalse(selection.usesOpenAI)
+            assertEquals(asr == VoiceAsr.Zhipu, selection.usesZhipu)
+            assertEquals(asr == VoiceAsr.Zhipu || asr == VoiceAsr.FunAsrNano, selection.usesHotwords)
+            assertEquals(asr != VoiceAsr.Zipformer, selection.usesSilenceInterval)
         }
+        assertEquals(VoiceAsr.SenseVoiceSmall, VoiceAsr.entries.first())
     }
 
     @Test
-    fun pureAsrNeverSelectsACorrectionProvider() {
-        for (asr in VoiceAsr.entries) {
-            val selection = VoiceRecognitionConfig(
-                VoiceRecognitionMode.AsrOnly, VoiceLlmProvider.OpenAI, asr, VoiceLlmProvider.OpenAI
-            )
-            assertNull(selection.audioLlm)
-            assertNull(selection.correction)
-            assertFalse(selection.usesOpenAI)
-            assertEquals(setOfNotNull(asr.localModel), selection.localModels)
-        }
-        assertEquals(VoiceAsr.SenseVoiceSmall, VoiceAsr.entries.first())
+    fun savedModeIdsResolveToOneOfTheTwoSupportedModes() {
+        assertEquals(listOf(VoiceRecognitionMode.AudioLlm, VoiceRecognitionMode.AsrOnly), VoiceRecognitionMode.entries)
+        assertEquals(VoiceRecognitionMode.AudioLlm, VoiceRecognitionMode.fromId("audio-llm"))
+        assertEquals(VoiceRecognitionMode.AsrOnly, VoiceRecognitionMode.fromId("asr-only"))
+        assertEquals(VoiceRecognitionMode.AsrOnly, VoiceRecognitionMode.fromId("asr-correction"))
+        assertEquals(VoiceRecognitionMode.AudioLlm, VoiceRecognitionMode.fromId("unknown"))
+        assertEquals(VoiceRecognitionMode.AudioLlm, VoiceRecognitionMode.fromId(null))
     }
 
     @Test

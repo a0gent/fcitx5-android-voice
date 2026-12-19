@@ -39,8 +39,7 @@ class ModelKeepAliveService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        val models = VoiceInputPreferences.readyLocalModels()
-        if (models.isEmpty() || !VoiceInputPreferences.keepModelReady()) {
+        if (VoiceInputPreferences.readyLocalModel() == null || !VoiceInputPreferences.keepModelReady()) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -67,10 +66,9 @@ class ModelKeepAliveService : Service() {
                     recognitionSession.withLock {
                         synchronized(modelLock) {
                             if (VoiceInputPreferences.keepModelReady()) {
-                                val selection = VoiceInputPreferences.recognitionConfig()
-                                val ready = selection.localModels.filterTo(mutableSetOf(), VoiceInputPreferences::isModelReady)
-                                releaseUnusedModels(ready)
-                                ready.forEach { prewarmModel(it, selection) }
+                                val model = VoiceInputPreferences.readyLocalModel()
+                                releaseUnusedModels(model)
+                                model?.let(::prewarmModel)
                             }
                         }
                     }
@@ -112,10 +110,10 @@ class ModelKeepAliveService : Service() {
         internal val recognitionSession = Mutex()
 
         internal fun isKeepingReady(model: LocalVoiceModelOption) =
-            VoiceInputPreferences.keepModelReady() && model in VoiceInputPreferences.readyLocalModels()
+            VoiceInputPreferences.keepModelReady() && model == VoiceInputPreferences.readyLocalModel()
 
         fun start(context: Context) {
-            if (!VoiceInputPreferences.keepModelReady() || VoiceInputPreferences.readyLocalModels().isEmpty()) return
+            if (!VoiceInputPreferences.keepModelReady() || VoiceInputPreferences.readyLocalModel() == null) return
             runCatching { context.startForegroundService(Intent(context, ModelKeepAliveService::class.java)) }
                 .onFailure { Timber.w(it, "Cannot start model keep-ready service") }
         }
@@ -128,13 +126,13 @@ class ModelKeepAliveService : Service() {
         private fun disableRetention() {
             VoiceInputPreferences.setKeepModelReady(false)
             executor.execute {
-                if (!VoiceInputPreferences.keepModelReady()) releaseUnusedModels(emptySet())
+                if (!VoiceInputPreferences.keepModelReady()) releaseUnusedModels(null)
             }
         }
 
         internal fun updateSelection(context: Context) {
-            executor.execute { releaseUnusedModels(VoiceInputPreferences.readyLocalModels()) }
-            if (VoiceInputPreferences.keepModelReady() && VoiceInputPreferences.readyLocalModels().isNotEmpty()) {
+            executor.execute { releaseUnusedModels(VoiceInputPreferences.readyLocalModel()) }
+            if (VoiceInputPreferences.keepModelReady() && VoiceInputPreferences.readyLocalModel() != null) {
                 start(context)
             } else {
                 stopService(context)
@@ -145,19 +143,19 @@ class ModelKeepAliveService : Service() {
             context.stopService(Intent(context, ModelKeepAliveService::class.java))
         }
 
-        internal fun <T> openForModels(models: Set<LocalVoiceModelOption>, open: () -> T): T =
+        internal fun <T> openForModel(model: LocalVoiceModelOption?, open: () -> T): T =
             synchronized(modelLock) {
-                check(models.none(LocalVoiceModelDownloader::isUpdating)) {
+                check(model == null || !LocalVoiceModelDownloader.isUpdating(model)) {
                     "A selected local voice model is being updated"
                 }
-                releaseUnusedModels(models)
+                releaseUnusedModels(model)
                 open()
             }
 
-        private fun releaseUnusedModels(models: Set<LocalVoiceModelOption>) {
+        private fun releaseUnusedModels(model: LocalVoiceModelOption?) {
             synchronized(modelLock) {
-                if (LocalVoiceModelOption.Qwen !in models) LocalMnnEngine.unload()
-                SherpaRecognizerCaches.releaseExcept(models)
+                if (model != LocalVoiceModelOption.Qwen) LocalMnnEngine.unload()
+                SherpaRecognizerCaches.releaseExcept(model)
             }
         }
 
@@ -166,11 +164,11 @@ class ModelKeepAliveService : Service() {
         }
 
         internal fun releaseForMemoryPressure() {
-            executor.execute { releaseUnusedModels(emptySet()) }
+            executor.execute { releaseUnusedModels(null) }
         }
 
         internal suspend fun suspendForModelUpdate(context: Context, model: LocalVoiceModelOption) {
-            if (model in VoiceInputPreferences.recognitionConfig().localModels) updateSelection(context)
+            if (model == VoiceInputPreferences.recognitionConfig().captureModel) updateSelection(context)
             recognitionSession.withLock {
                 synchronized(modelLock) {
                     if (model == LocalVoiceModelOption.Qwen) LocalMnnEngine.unload()
@@ -179,11 +177,10 @@ class ModelKeepAliveService : Service() {
             }
         }
 
-        private fun prewarmModel(model: LocalVoiceModelOption, selection: VoiceRecognitionConfig) {
+        private fun prewarmModel(model: LocalVoiceModelOption) {
             when (model) {
                 LocalVoiceModelOption.Qwen -> LocalMnnEngine.prewarm(
-                    if (selection.correction == VoiceLlmProvider.Local) VoiceTextCorrection.SystemPrompt
-                    else LocalMnnEngine.systemPrompt(VoiceInputPreferences.hotwords())
+                    LocalMnnEngine.systemPrompt(VoiceInputPreferences.hotwords())
                 )
                 LocalVoiceModelOption.SenseVoiceSmall -> SherpaRecognizerCaches.offline.prewarm(
                     SherpaCacheKey(model),

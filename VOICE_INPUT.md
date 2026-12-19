@@ -14,26 +14,22 @@ upstream keyboard and input engines intact.
 | Recognition mode | Engines and output |
 | --- | --- |
 | End-to-end audio LLM | Local Qwen2.5-Omni-3B-MNN or a remote OpenAI-compatible audio model. The LLM receives each WAV segment and returns the text to insert. |
-| ASR + LLM correction | SenseVoiceSmall, Fun-ASR-Nano, Zipformer or Zhipu `glm-asr-2512` first transcribes the speech. Local Qwen or a remote OpenAI-compatible text model receives each completed transcript, corrects it, and translates or smooths it for the active input method language. |
-| ASR only | The same four ASR engines produce normalized text in the spoken language for direct insertion. |
+| ASR only | SenseVoiceSmall, Fun-ASR-Nano, Zipformer, or Zhipu `glm-asr-2512`. The engine produces normalized text in the spoken language for direct insertion. |
 
-The OpenAI audio and text routes share the Base URL and API key. The audio model
-defaults to `gpt-audio-1.5` and the independent text model defaults to
-`gpt-4.1-nano`. Use the Zhipu API key for `glm-asr-2512`. Existing settings
-migrate once to the equivalent recognition mode and provider.
+The OpenAI audio route uses the configured Base URL and API key. Its model
+defaults to `gpt-audio-1.5`. Use the Zhipu API key for `glm-asr-2512`. The
+settings page shows the options for the selected mode and engine. A saved
+ASR + LLM correction mode migrates to ASR only and keeps the selected ASR engine.
 
-**Keep local model ready** preloads the selected installed local models and
-runs a foreground service to help keep them in memory. The corrected ASR mode
-can retain both a sherpa-onnx recognizer and Qwen. Qwen's correction prompt is
-prewarmed as a fixed prefix, and each segment starts a fresh text-only chat turn.
-The text model receives the current transcript, language and optional hotwords.
+**Keep local model ready** preloads the selected installed local model and
+runs a foreground service to help keep it in memory.
 
 | Local model | Recognition and download |
 | --- | --- |
-| Qwen2.5-Omni-3B-MNN | 2.55 GiB. Runs audio transcription or text correction depending on the selected mode. [Pinned MNN files](https://huggingface.co/taobao-mnn/Qwen2.5-Omni-3B-MNN/tree/00dc2e9131a4bb325b43a47f4210dd6450116687) |
+| Qwen2.5-Omni-3B-MNN | 2.55 GiB. Runs end-to-end audio transcription. [Pinned MNN files](https://huggingface.co/taobao-mnn/Qwen2.5-Omni-3B-MNN/tree/00dc2e9131a4bb325b43a47f4210dd6450116687) |
 | SenseVoiceSmall | 228 MiB, INT8. Segment-based ASR with inverse text normalization. [Pinned SenseVoice files](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07) |
 | Fun-ASR-Nano (2512) | 963 MiB, INT8. Segment-based ASR with optional hotwords. [Pinned Fun-ASR-Nano files](https://huggingface.co/csukuangfj/sherpa-onnx-funasr-nano-int8-2025-12-30/tree/6f16bd378457e13f36ccf3910df9017f96c346fb) |
-| Streaming Zipformer (bilingual zh-en) | 189 MiB, INT8. Receives PCM directly and uses its own endpoint detector. ASR only shows interim composing text. With correction, endpoints queue as text while audio recognition continues. [Pinned Zipformer files](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20/tree/98590b7ed6443e77b714204da2757d75e1a642f4) |
+| Streaming Zipformer (bilingual zh-en) | 189 MiB, INT8. Receives PCM directly and uses its own endpoint detector. Shows interim composing text and commits each completed utterance. [Pinned Zipformer files](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20/tree/98590b7ed6443e77b714204da2757d75e1a642f4) |
 
 Downloads resume into the app's `files/models/` directory. Installation checks
 file size and the pinned SHA-256 where available. The **Auto-split silence interval**
@@ -44,9 +40,10 @@ in memory and has no session duration cap.
 
 The end-to-end local Qwen audio route retains incremental audio chat and the
 fixed-prefix KV cache. Both end-to-end options can retry a Chinese or English
-language mismatch once. ASR results are normalized before insertion or before
-the optional correction request. Insertion punctuation uses the character just
-before the insertion point. That character stays on the device.
+language mismatch once. The target language accounts for the active input
+method sub-mode. ASR results are normalized before insertion. Insertion
+punctuation uses the character just before the insertion point. That character
+stays on the device.
 
 ## Build
 

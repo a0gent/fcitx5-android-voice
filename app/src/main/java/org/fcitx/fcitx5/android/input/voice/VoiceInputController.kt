@@ -17,7 +17,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
@@ -89,7 +88,7 @@ class VoiceInputController(
             toast(R.string.voice_input_missing_zhipu_key)
             return
         }
-        val missingModel = config.localModels.firstOrNull { !VoiceInputPreferences.isModelReady(it) }
+        val missingModel = config.captureModel?.takeUnless(VoiceInputPreferences::isModelReady)
         if (missingModel != null) {
             Toast.makeText(
                 service,
@@ -175,23 +174,15 @@ class VoiceInputController(
         currentGeneration: Long,
         request: RecognitionRequest
     ) {
-        val needsCorrection = request.config.correction != null
-        val results = flow {
-            ModelKeepAliveService.openForModels(request.config.localModels, backend::open).use { recognizer ->
-                recognizer.recognize(recording.chunks) { result ->
-                    if (result.endpoint || !needsCorrection) emit(result)
-                }
+        flow {
+            ModelKeepAliveService.openForModel(request.config.captureModel, backend::open).use { recognizer ->
+                recognizer.recognize(recording.chunks) { emit(it) }
             }
-        }.flowOn(Dispatchers.IO)
-
-        // A text request can take longer than an utterance. Queue endpoints in order while
-        // the recognizer keeps draining PCM, without queueing interim text in correction mode.
-        val updates = if (needsCorrection) results.buffer(Channel.UNLIMITED) else results
-        updates.collect { result ->
+        }.flowOn(Dispatchers.IO).collect { result ->
             if (currentGeneration != generation) return@collect
             if (result.endpoint) {
                 try {
-                    commitRecognized(result.text, request)
+                    commitAsrResult(result.text, request.language)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -212,7 +203,7 @@ class VoiceInputController(
         val language = request.language
         try {
             withContext(Dispatchers.IO) {
-                local = ModelKeepAliveService.openForModels(request.config.localModels) {
+                local = ModelKeepAliveService.openForModel(request.config.captureModel) {
                     backend?.open(request.hotwords, language)
                 }
             }
@@ -234,7 +225,7 @@ class VoiceInputController(
                             local?.transcribe(audio, retry = false) {}
                                 ?: client.transcribeWithZhipu(audio, request.hotwords, request.zhipuKey)
                         }
-                        commitRecognized(raw, request)
+                        commitAsrResult(raw, language)
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -276,19 +267,8 @@ class VoiceInputController(
         }
     }
 
-    private suspend fun commitRecognized(raw: String, request: RecognitionRequest) {
-        val provider = request.config.correction
-        val text = if (provider == null) VoiceTranscriptionNormalizer.normalize(raw)
-        else correctVoiceSegment(raw) { transcript ->
-            val message = VoiceTextCorrection.userMessage(transcript, request.language, request.hotwords)
-            withContext(Dispatchers.IO) {
-                when (provider) {
-                    VoiceLlmProvider.Local -> LocalMnnEngine.correctText(message)
-                    VoiceLlmProvider.OpenAI -> client.correctWithOpenAI(request.openAI, message)
-                }
-            }
-        }
-        commit(text, service.getCodePointBeforeVoiceInsertion(), request.language)
+    private fun commitAsrResult(raw: String, language: String) {
+        commit(VoiceTranscriptionNormalizer.normalize(raw), service.getCodePointBeforeVoiceInsertion(), language)
     }
 
     private fun commit(raw: String, previous: Int?, language: String): String {

@@ -56,7 +56,7 @@ class SherpaOfflineRecognizerCacheTest {
         val cache = SherpaRecognizerCache<Any>({ released.add(it) })
         val first = cache.acquire(senseVoice, keepReady, ::Any)
         val second = cache.acquire(senseVoice, keepReady, ::Any)
-        cache.releaseExcept(emptySet())
+        cache.releaseExcept(null)
         val replacement = cache.acquire(senseVoice, keepReady, ::Any)
         assertSame(first.recognizer, second.recognizer)
         assertNotSame(first.recognizer, replacement.recognizer)
@@ -69,16 +69,16 @@ class SherpaOfflineRecognizerCacheTest {
     }
 
     @Test
-    fun `local Qwen correction can retain the selected sherpa recognizer`() {
+    fun `selected sherpa recognizer stays cached until the local model changes`() {
         val released = mutableListOf<Any>()
         val cache = SherpaRecognizerCache<Any>({ released.add(it) })
         val recognizer = Any()
         cache.prewarm(senseVoice) { recognizer }
-        cache.releaseExcept(setOf(LocalVoiceModelOption.Qwen, senseVoice.model))
+        cache.releaseExcept(senseVoice.model)
         cache.acquire(senseVoice, keepReady) { error("unexpected reload") }.use {
             assertSame(recognizer, it.recognizer)
         }
-        cache.releaseExcept(setOf(LocalVoiceModelOption.Qwen))
+        cache.releaseExcept(LocalVoiceModelOption.Qwen)
         assertEquals(listOf(recognizer), released)
     }
 

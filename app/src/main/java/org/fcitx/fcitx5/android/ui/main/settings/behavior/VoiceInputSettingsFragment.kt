@@ -51,13 +51,10 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
 
         val mode = choice(R.string.voice_input_recognition_mode, VoiceInputPreferences.Mode,
             VoiceRecognitionMode.entries.map { it.id to it.label }, initial.mode.id)
-        val llmOptions = VoiceLlmProvider.entries.map { it.id to it.label }
         val audioProvider = choice(R.string.voice_input_audio_provider, VoiceInputPreferences.AudioProvider,
-            llmOptions, initial.audioProvider.id)
+            VoiceLlmProvider.entries.map { it.id to it.label }, initial.audioProvider.id)
         val asr = choice(R.string.voice_input_asr_engine, VoiceInputPreferences.AsrEngine,
             VoiceAsr.entries.map { it.id to it.label }, initial.asr.id)
-        val correction = choice(R.string.voice_input_text_provider, VoiceInputPreferences.TextProvider,
-            llmOptions, initial.textProvider.id)
         val qwenFiles = Preference(context).apply {
             setTitle(R.string.voice_input_qwen_files)
             isIconSpaceReserved = false
@@ -88,12 +85,10 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
         val openAIKey = secretPreference(R.string.voice_input_openai_key, VoiceInputPreferences.OpenAIKey)
         val openAIAudio = textPreference(R.string.voice_input_openai_audio_model, VoiceInputPreferences.OpenAIAudioModel,
             VoiceInputPreferences.DefaultOpenAIAudioModel)
-        val openAIText = textPreference(R.string.voice_input_openai_text_model, VoiceInputPreferences.OpenAITextModel,
-            VoiceInputPreferences.DefaultOpenAITextModel)
         val zhipuKey = secretPreference(R.string.voice_input_zhipu_key, VoiceInputPreferences.ZhipuKey)
         listOf(
-            mode, audioProvider, asr, correction, asrFiles, qwenFiles, keepAlive,
-            openAIBase, openAIKey, openAIAudio, openAIText, zhipuKey, silence, hotwords
+            mode, audioProvider, asr, asrFiles, qwenFiles, keepAlive,
+            openAIBase, openAIKey, openAIAudio, zhipuKey, silence, hotwords
         ).forEach(screen::addPreference)
 
         var downloading: LocalVoiceModelOption? = null
@@ -113,23 +108,22 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
 
         fun refresh() {
             val selected = VoiceInputPreferences.recognitionConfig()
-            val qwen = LocalVoiceModelOption.Qwen.takeIf { it in selected.localModels }
+            val localModel = selected.captureModel
             audioProvider.isVisible = selected.audioLlm != null
             asr.isVisible = selected.activeAsr != null
-            correction.isVisible = selected.correction != null
             updateFiles(asrFiles, selected.activeAsr?.localModel)
-            updateFiles(qwenFiles, qwen)
-            keepAlive.isVisible = selected.localModels.isNotEmpty()
+            updateFiles(qwenFiles, localModel?.takeIf { it == LocalVoiceModelOption.Qwen })
+            keepAlive.isVisible = localModel != null
             keepAlive.isChecked = VoiceInputPreferences.keepModelReady()
-            keepAlive.isEnabled = keepAlive.isChecked || selected.localModels.any(VoiceInputPreferences::isModelReady)
+            keepAlive.isEnabled = keepAlive.isChecked ||
+                (localModel != null && VoiceInputPreferences.isModelReady(localModel))
             keepAlive.setSummary(
                 if (keepAlive.isEnabled) R.string.voice_input_keep_model_ready_summary
                 else R.string.voice_input_keep_model_ready_unavailable
             )
             openAIBase.isVisible = selected.usesOpenAI
             openAIKey.isVisible = selected.usesOpenAI
-            openAIAudio.isVisible = selected.audioLlm == VoiceLlmProvider.OpenAI
-            openAIText.isVisible = selected.correction == VoiceLlmProvider.OpenAI
+            openAIAudio.isVisible = selected.usesOpenAI
             zhipuKey.isVisible = selected.usesZhipu
             silence.isVisible = selected.usesSilenceInterval
             hotwords.isVisible = selected.usesHotwords
@@ -187,7 +181,7 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
         listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
                 VoiceInputPreferences.Mode, VoiceInputPreferences.AudioProvider,
-                VoiceInputPreferences.AsrEngine, VoiceInputPreferences.TextProvider -> {
+                VoiceInputPreferences.AsrEngine -> {
                     refresh()
                     ModelKeepAliveService.updateSelection(context)
                 }

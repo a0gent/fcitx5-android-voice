@@ -28,6 +28,7 @@ class VoiceTranscriptionClient {
         targetLanguage: String,
         config: OpenAIVoiceConfig
     ): String {
+        require(config.apiKey.isNotEmpty()) { "OpenAI API key is not configured" }
         val prompt = transcriptionPrompt(hotwords, targetLanguage)
         val audioBase64 = Base64.encodeToString(audio.readBytes(), Base64.NO_WRAP)
         val body = buildJsonObject {
@@ -51,28 +52,6 @@ class VoiceTranscriptionClient {
                 })
             })
         }.toString()
-        return openAICompletion(config, body)
-    }
-
-    internal fun correctWithOpenAI(config: OpenAIVoiceConfig, message: String): String {
-        val body = buildJsonObject {
-            put("model", JsonPrimitive(config.textModel))
-            put("messages", buildJsonArray {
-                add(buildJsonObject {
-                    put("role", JsonPrimitive("system"))
-                    put("content", JsonPrimitive(VoiceTextCorrection.SystemPrompt))
-                })
-                add(buildJsonObject {
-                    put("role", JsonPrimitive("user"))
-                    put("content", JsonPrimitive(message))
-                })
-            })
-        }.toString()
-        return openAICompletion(config, body)
-    }
-
-    private fun openAICompletion(config: OpenAIVoiceConfig, body: String): String {
-        require(config.apiKey.isNotEmpty()) { "OpenAI API key is not configured" }
         val response = post(config.chatEndpoint, config.apiKey, "application/json") {
             it.write(body.toByteArray())
         }

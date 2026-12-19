@@ -60,21 +60,6 @@ object LocalMnnEngine {
 
     private external fun transcribeNative(audioMessage: String, retry: Boolean, output: PartialOutput): ByteArray
 
-    @Synchronized
-    internal fun correctText(message: String): String {
-        check(isReady()) { "The local MNN model is not installed" }
-        check(!sessionActive) { "MNN audio session is still active" }
-        nativeLibrary
-        modelLoaded = true
-        return correctTextNative(
-            LocalVoiceModel.configFile().absolutePath,
-            VoiceTextCorrection.SystemPrompt,
-            VoiceTextCorrection.asMnnText(message)
-        ).decodeToString().trim()
-    }
-
-    private external fun correctTextNative(configPath: String, systemPrompt: String, message: ByteArray): ByteArray
-
     internal fun systemPrompt(hotwords: List<String>) = """
         Transcribe audio, output the spoken words with punctuation
     """.trimIndent().let { prompt ->

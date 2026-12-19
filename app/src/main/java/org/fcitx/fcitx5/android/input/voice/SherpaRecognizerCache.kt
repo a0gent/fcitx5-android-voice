@@ -69,9 +69,9 @@ internal class SherpaRecognizerCache<T : Any>(
         }
     }
 
-    fun releaseExcept(models: Set<LocalVoiceModelOption>) {
+    fun releaseExcept(model: LocalVoiceModelOption?) {
         synchronized(lock) {
-            if (cached?.key?.model !in models) evictLocked()
+            if (cached?.key?.model != model) evictLocked()
         }
     }
 
@@ -117,9 +117,9 @@ internal object SherpaRecognizerCaches {
     val offline = SherpaRecognizerCache<OfflineRecognizer>(OfflineRecognizer::release)
     val online = SherpaRecognizerCache<OnlineRecognizer>(OnlineRecognizer::release)
 
-    fun releaseExcept(models: Set<LocalVoiceModelOption>) {
-        offline.releaseExcept(models)
-        online.releaseExcept(models)
+    fun releaseExcept(model: LocalVoiceModelOption?) {
+        offline.releaseExcept(model)
+        online.releaseExcept(model)
     }
 
     fun release(model: LocalVoiceModelOption) {

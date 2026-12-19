@@ -7,8 +7,14 @@ import org.fcitx.fcitx5.android.R
 
 internal enum class VoiceRecognitionMode(val id: String, val label: Int) {
     AudioLlm("audio-llm", R.string.voice_input_mode_audio_llm),
-    AsrWithCorrection("asr-correction", R.string.voice_input_mode_asr_correction),
-    AsrOnly("asr-only", R.string.voice_input_mode_asr_only)
+    AsrOnly("asr-only", R.string.voice_input_mode_asr_only);
+
+    companion object {
+        fun fromId(id: String?): VoiceRecognitionMode = when (id) {
+            "asr-correction" -> AsrOnly
+            else -> entries.firstOrNull { it.id == id } ?: AudioLlm
+        }
+    }
 }
 
 internal enum class VoiceLlmProvider(val id: String, val label: Int) {
@@ -29,22 +35,17 @@ internal enum class VoiceAsr(val localModel: LocalVoiceModelOption?) {
 internal data class VoiceRecognitionConfig(
     val mode: VoiceRecognitionMode = VoiceRecognitionMode.AudioLlm,
     val audioProvider: VoiceLlmProvider = VoiceLlmProvider.Local,
-    val asr: VoiceAsr = VoiceAsr.SenseVoiceSmall,
-    val textProvider: VoiceLlmProvider = VoiceLlmProvider.Local
+    val asr: VoiceAsr = VoiceAsr.SenseVoiceSmall
 ) {
     val audioLlm get() = audioProvider.takeIf { mode == VoiceRecognitionMode.AudioLlm }
-    val activeAsr get() = asr.takeUnless { mode == VoiceRecognitionMode.AudioLlm }
-    val correction get() = textProvider.takeIf { mode == VoiceRecognitionMode.AsrWithCorrection }
+    val activeAsr get() = asr.takeIf { mode == VoiceRecognitionMode.AsrOnly }
 
     val captureModel: LocalVoiceModelOption?
         get() = if (audioLlm == VoiceLlmProvider.Local) LocalVoiceModelOption.Qwen else activeAsr?.localModel
 
-    val localModels get() = setOfNotNull(
-        captureModel, LocalVoiceModelOption.Qwen.takeIf { correction == VoiceLlmProvider.Local }
-    )
-    val usesOpenAI get() = audioLlm == VoiceLlmProvider.OpenAI || correction == VoiceLlmProvider.OpenAI
+    val usesOpenAI get() = audioLlm == VoiceLlmProvider.OpenAI
     val usesZhipu get() = activeAsr == VoiceAsr.Zhipu
-    val usesHotwords get() = audioLlm != null || correction != null || usesZhipu || activeAsr == VoiceAsr.FunAsrNano
+    val usesHotwords get() = audioLlm != null || usesZhipu || activeAsr == VoiceAsr.FunAsrNano
     val usesSilenceInterval get() = activeAsr != VoiceAsr.Zipformer
 
     companion object {
@@ -66,8 +67,7 @@ internal data class VoiceRecognitionConfig(
 internal data class OpenAIVoiceConfig(
     val baseUrl: String,
     val apiKey: String,
-    val audioModel: String,
-    val textModel: String
+    val audioModel: String
 ) {
     val chatEndpoint get() = baseUrl.trimEnd('/').removeSuffix("/chat/completions") + "/chat/completions"
 }

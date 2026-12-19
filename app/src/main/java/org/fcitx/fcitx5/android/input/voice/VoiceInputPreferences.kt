@@ -11,19 +11,16 @@ object VoiceInputPreferences {
     internal const val Mode = "voice_input_recognition_mode"
     internal const val AudioProvider = "voice_input_audio_provider"
     internal const val AsrEngine = "voice_input_asr_engine"
-    internal const val TextProvider = "voice_input_text_provider"
     const val KeepModelReady = "voice_input_keep_model_ready"
     const val OpenAIKey = "voice_input_openai_key"
     internal const val OpenAIBaseUrl = "voice_input_openai_base_url"
     internal const val OpenAIAudioModel = "voice_input_openai_audio_model"
-    internal const val OpenAITextModel = "voice_input_openai_text_model"
     const val ZhipuKey = "voice_input_zhipu_key"
     const val Hotwords = "voice_input_hotwords"
     internal const val SegmentSilence = "voice_input_segment_silence_ms"
 
     internal const val DefaultOpenAIBaseUrl = "https://api.openai.com/v1"
     internal const val DefaultOpenAIAudioModel = "gpt-audio-1.5"
-    internal const val DefaultOpenAITextModel = "gpt-4.1-nano"
     private const val LegacyPreferLocal = "voice_input_prefer_local"
     private const val LegacyLocalModel = "voice_input_local_model_option"
     private const val DefaultSegmentSilenceMs = 800
@@ -47,16 +44,16 @@ object VoiceInputPreferences {
             prefs.edit().putString(Mode, migrated.mode.id)
                 .putString(AudioProvider, migrated.audioProvider.id)
                 .putString(AsrEngine, migrated.asr.id)
-                .putString(TextProvider, migrated.textProvider.id)
                 .apply()
             return migrated
         }
+        val savedMode = prefs.getString(Mode, null)
+        val mode = VoiceRecognitionMode.fromId(savedMode)
+        if (savedMode != mode.id) prefs.edit().putString(Mode, mode.id).apply()
         return VoiceRecognitionConfig(
-            mode = VoiceRecognitionMode.entries.firstOrNull { it.id == prefs.getString(Mode, null) }
-                ?: VoiceRecognitionMode.AudioLlm,
+            mode = mode,
             audioProvider = llmProvider(prefs.getString(AudioProvider, null)),
-            asr = VoiceAsr.entries.firstOrNull { it.id == prefs.getString(AsrEngine, null) } ?: VoiceAsr.SenseVoiceSmall,
-            textProvider = llmProvider(prefs.getString(TextProvider, null))
+            asr = VoiceAsr.entries.firstOrNull { it.id == prefs.getString(AsrEngine, null) } ?: VoiceAsr.SenseVoiceSmall
         )
     }
 
@@ -75,7 +72,7 @@ object VoiceInputPreferences {
 
     internal fun openAIConfig() = OpenAIVoiceConfig(
         setting(OpenAIBaseUrl, DefaultOpenAIBaseUrl), openAIKey(),
-        setting(OpenAIAudioModel, DefaultOpenAIAudioModel), setting(OpenAITextModel, DefaultOpenAITextModel)
+        setting(OpenAIAudioModel, DefaultOpenAIAudioModel)
     )
 
     private fun setting(key: String, default: String) =
@@ -85,14 +82,14 @@ object VoiceInputPreferences {
 
     internal fun zhipuKey() = setting(ZhipuKey, "")
 
-    internal fun readyLocalModels() = recognitionConfig().localModels.filterTo(mutableSetOf(), ::isModelReady)
+    internal fun readyLocalModel() = recognitionConfig().captureModel?.takeIf(::isModelReady)
 
     internal fun isModelReady(model: LocalVoiceModelOption) =
         !LocalVoiceModelDownloader.isUpdating(model) && model.isReady()
 
     fun isAvailable() = recognitionConfig().let {
         (!it.usesOpenAI || openAIKey().isNotEmpty()) && (!it.usesZhipu || zhipuKey().isNotEmpty()) &&
-            it.localModels.all(::isModelReady)
+            (it.captureModel?.let(::isModelReady) ?: true)
     }
 
     fun hotwords(): List<String> = preferences.getString(Hotwords, "").orEmpty()

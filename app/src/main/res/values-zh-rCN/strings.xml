@@ -202,18 +202,15 @@
     <string name="voice_input_settings">语音输入</string>
     <string name="voice_input_recognition_mode">识别模式</string>
     <string name="voice_input_mode_audio_llm">端到端 LLM（音频直出）</string>
-    <string name="voice_input_mode_asr_correction">ASR + LLM 纠错</string>
     <string name="voice_input_mode_asr_only">纯 ASR</string>
     <string name="voice_input_audio_provider">音频 LLM</string>
     <string name="voice_input_asr_engine">ASR 引擎</string>
-    <string name="voice_input_text_provider">文本纠错 LLM</string>
     <string name="voice_input_model_openai">OpenAI 兼容（远端）</string>
     <string name="voice_input_model_zhipu">智谱 glm-asr-2512（远端）</string>
     <string name="voice_input_asr_files">ASR 模型文件</string>
     <string name="voice_input_qwen_files">Qwen 模型文件</string>
     <string name="voice_input_openai_base_url">OpenAI Base URL</string>
     <string name="voice_input_openai_audio_model">OpenAI 音频模型名</string>
-    <string name="voice_input_openai_text_model">OpenAI 文本纠错模型名</string>
     <string name="voice_input_missing_local_model">请在 Fcitx5 语音输入设置中下载所选模型：%1$s</string>
     <string name="voice_input_model_sense_voice">SenseVoiceSmall int8 (sherpa-onnx)（快 · 约 350–600 MB 内存）</string>
     <string name="voice_input_model_qwen">Qwen2.5-Omni-3B-MNN（MNN）（慢 · 约 3–4 GB 内存）</string>
@@ -230,7 +227,7 @@
     <string name="voice_input_segment_silence_summary">静音达到 %1$d 毫秒后切段。</string>
     <string name="voice_input_zhipu_key">智谱 API 密钥</string>
     <string name="voice_input_hotwords">用户热词</string>
-    <string name="voice_input_hotwords_summary">用逗号或换行分隔，适用于当前组合中支持热词的模型。</string>
+    <string name="voice_input_hotwords_summary">用逗号或换行分隔，适用于支持热词的语音模型。</string>
     <string name="voice_input_key_saved">已保存</string>
     <string name="voice_input_key_missing">未配置</string>
     <string name="voice_input_listening">正在聆听…上滑取消</string>
