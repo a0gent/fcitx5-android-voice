@@ -12,7 +12,7 @@ import java.io.Closeable
 
 internal class VoicePostProcessor(
     private val model: VoicePostProcessingModel?,
-    language: String,
+    private val language: String,
     private val onFailure: (Exception) -> Unit
 ) : Closeable {
     private val prompt = model?.prompt(language)
@@ -21,6 +21,7 @@ internal class VoicePostProcessor(
 
     suspend fun process(transcript: String): String {
         if (model == null || prompt == null || transcript.isBlank() || failed) return transcript
+        if (isSameLanguage(transcript, language)) return transcript
         return try {
             withContext(Dispatchers.IO) {
                 val context = currentCoroutineContext()

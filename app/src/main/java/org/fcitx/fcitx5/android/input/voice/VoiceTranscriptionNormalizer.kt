@@ -71,6 +71,7 @@ object VoiceTranscriptionNormalizer {
     fun forInsertion(text: String, previousCodePoint: Int?, targetLanguage: String): String {
         val body = text.trimEnd('。', '.')
         if (body.isEmpty() || previousCodePoint == null) return body
+        if (Character.isWhitespace(previousCodePoint)) return body
         when (Character.getType(previousCodePoint)) {
             Character.CONNECTOR_PUNCTUATION.toInt(),
             Character.DASH_PUNCTUATION.toInt(),

@@ -34,3 +34,36 @@ internal fun voiceLanguageName(tag: String): String? =
             else -> locale.getDisplayLanguage(Locale.ENGLISH)
         }
     }
+
+internal fun detectTranscriptLanguage(text: String): String? {
+    var hasHan = false
+    var hasKana = false
+    var hasHangul = false
+    var hasLatin = false
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        i += Character.charCount(cp)
+        when (Character.UnicodeScript.of(cp)) {
+            Character.UnicodeScript.HIRAGANA,
+            Character.UnicodeScript.KATAKANA -> hasKana = true
+            Character.UnicodeScript.HANGUL -> hasHangul = true
+            Character.UnicodeScript.HAN -> hasHan = true
+            Character.UnicodeScript.LATIN -> hasLatin = true
+            else -> Unit
+        }
+    }
+    return when {
+        hasKana -> "ja"
+        hasHangul -> "ko"
+        hasHan -> "zh"
+        hasLatin -> "en"
+        else -> null
+    }
+}
+
+internal fun isSameLanguage(transcript: String, targetLanguage: String): Boolean {
+    val detected = detectTranscriptLanguage(transcript) ?: return false
+    val target = Locale.forLanguageTag(targetLanguage.replace('_', '-')).language
+    return target.isNotEmpty() && detected == target
+}

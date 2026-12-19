@@ -82,6 +82,14 @@ class VoiceTranscriptionNormalizerTest {
     }
 
     @Test
+    fun doesNotPrefixAfterWhitespace() {
+        for (previous in listOf(' ', '\t', '\n', '\u3000')) {
+            assertEquals("previous=$previous", "next", VoiceTranscriptionNormalizer.forInsertion("next.", previous.code, "en"))
+            assertEquals("previous=$previous", "新内容", VoiceTranscriptionNormalizer.forInsertion("新内容。", previous.code, "zh_CN"))
+        }
+    }
+
+    @Test
     fun previewsAndCommitsTheSamePrefixForEachSegment() {
         val preview = VoiceTranscriptionNormalizer.forInsertion(
             VoiceTranscriptionNormalizer.preview("下一句。<eop>"), '容'.code, "zh_CN"

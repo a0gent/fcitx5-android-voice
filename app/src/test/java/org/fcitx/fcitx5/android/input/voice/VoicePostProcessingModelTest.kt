@@ -34,6 +34,12 @@ class VoicePostProcessingModelTest {
             VoicePostProcessor(model, "und", reportFailure).use {
                 assertEquals(transcript, it.process(transcript))
             }
+            VoicePostProcessor(model, "zh_CN", reportFailure).use {
+                assertEquals(transcript, it.process(transcript))
+            }
+            VoicePostProcessor(model, "en-US", reportFailure).use {
+                assertEquals("hello world", it.process("hello world"))
+            }
         }
     }
 
