@@ -15,39 +15,27 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class SherpaOfflineRecognizerCacheTest {
-    private val senseVoice = SherpaCacheKey(LocalVoiceModelOption.SenseVoiceSmall)
+    private val senseVoice = LocalVoiceModelOption.SenseVoiceSmall
     private val keepReady = { true }
 
     @Test
-    fun `prewarm reuses the same model and hotwords`() {
+    fun `prewarm reuses the same model`() {
         val cache = SherpaRecognizerCache<Any>({})
-        val key = SherpaCacheKey.forModel(LocalVoiceModelOption.FunAsrNano, listOf("fcitx"))
         val warmed = Any()
-        cache.prewarm(key) { warmed }
-        cache.acquire(key, keepReady) { error("unexpected reload") }.use {
+        cache.prewarm(senseVoice) { warmed }
+        cache.acquire(senseVoice, keepReady) { error("unexpected reload") }.use {
             assertSame(warmed, it.recognizer)
         }
     }
 
     @Test
-    fun `only Fun-ASR-Nano uses hotwords in the cache key`() {
-        for (model in LocalVoiceModelOption.entries) {
-            val first = SherpaCacheKey.forModel(model, listOf("a"))
-            val second = SherpaCacheKey.forModel(model, listOf("b", "c"))
-            assertEquals(model != LocalVoiceModelOption.FunAsrNano, first == second)
-        }
-    }
-
-    @Test
-    fun `model switch and hotword change release idle recognizers`() {
+    fun `model switch releases an idle recognizer`() {
         val released = mutableListOf<Any>()
         val cache = SherpaRecognizerCache<Any>({ released.add(it) })
         val first = Any()
-        val second = Any()
         cache.prewarm(senseVoice) { first }
-        cache.prewarm(SherpaCacheKey.forModel(LocalVoiceModelOption.FunAsrNano, listOf("alpha"))) { second }
-        cache.prewarm(SherpaCacheKey.forModel(LocalVoiceModelOption.FunAsrNano, listOf("beta"))) { Any() }
-        assertEquals(listOf(first, second), released)
+        cache.prewarm(LocalVoiceModelOption.Zipformer, ::Any)
+        assertEquals(listOf(first), released)
     }
 
     @Test
@@ -74,11 +62,11 @@ class SherpaOfflineRecognizerCacheTest {
         val cache = SherpaRecognizerCache<Any>({ released.add(it) })
         val recognizer = Any()
         cache.prewarm(senseVoice) { recognizer }
-        cache.releaseExcept(senseVoice.model)
+        cache.releaseExcept(senseVoice)
         cache.acquire(senseVoice, keepReady) { error("unexpected reload") }.use {
             assertSame(recognizer, it.recognizer)
         }
-        cache.releaseExcept(LocalVoiceModelOption.FunAsrNano)
+        cache.releaseExcept(LocalVoiceModelOption.Zipformer)
         assertEquals(listOf(recognizer), released)
     }
 
@@ -110,14 +98,5 @@ class SherpaOfflineRecognizerCacheTest {
         assertTrue(SherpaRecognizerCaches.shouldReleaseOnTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW))
         assertTrue(SherpaRecognizerCaches.shouldReleaseOnTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL))
         assertTrue(SherpaRecognizerCaches.shouldReleaseOnTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND))
-    }
-
-    @Test
-    fun `model picker starts with SenseVoice and preserves existing id fallback`() {
-        assertEquals(
-            listOf("sense-voice-small-int8", "fun-asr-nano-2512", "zipformer-zh-en"),
-            LocalVoiceModelOption.entries.map { it.id }
-        )
-        assertEquals(LocalVoiceModelOption.SenseVoiceSmall, LocalVoiceModelOption.fromId(null))
     }
 }

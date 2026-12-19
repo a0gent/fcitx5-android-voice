@@ -6,10 +6,8 @@ package org.fcitx.fcitx5.android.ui.main.settings.behavior
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Bundle
-import android.text.InputType
 import android.text.format.Formatter
 import androidx.lifecycle.lifecycleScope
-import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
@@ -20,9 +18,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.input.voice.DownloadableVoiceModel
+import org.fcitx.fcitx5.android.input.voice.LocalVoiceBackend
 import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelDownloader
+import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelOption
 import org.fcitx.fcitx5.android.input.voice.ModelKeepAliveService
-import org.fcitx.fcitx5.android.input.voice.VoiceEngine
 import org.fcitx.fcitx5.android.input.voice.VoiceInputPreferences
 import org.fcitx.fcitx5.android.input.voice.VoicePostProcessingModel
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
@@ -57,8 +56,8 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
         val engine = ListPreference(context).apply {
             key = VoiceInputPreferences.AsrModel
             setTitle(R.string.voice_input_engine)
-            entries = VoiceEngine.entries.map { context.getString(it.label) }.toTypedArray()
-            entryValues = VoiceEngine.entries.map { it.id }.toTypedArray()
+            entries = LocalVoiceModelOption.entries.map { context.getString(it.label) }.toTypedArray()
+            entryValues = LocalVoiceModelOption.entries.map { it.id }.toTypedArray()
             setDefaultValue(initial.id)
             summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
             isIconSpaceReserved = false
@@ -93,27 +92,7 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
             isIconSpaceReserved = false
         }
         val silence = silencePreference()
-        val hotwords = EditTextPreference(context).apply {
-            key = VoiceInputPreferences.Hotwords
-            setTitle(R.string.voice_input_hotwords)
-            setSummary(R.string.voice_input_hotwords_summary)
-            isIconSpaceReserved = false
-            setOnBindEditTextListener {
-                it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                it.isSingleLine = false
-            }
-        }
-        val openAIBase = textPreference(R.string.voice_input_openai_base_url, VoiceInputPreferences.OpenAIBaseUrl,
-            VoiceInputPreferences.DefaultOpenAIBaseUrl, InputType.TYPE_TEXT_VARIATION_URI)
-        val openAIKey = secretPreference(R.string.voice_input_openai_key, VoiceInputPreferences.OpenAIKey)
-        val openAIAudio = textPreference(R.string.voice_input_openai_audio_model, VoiceInputPreferences.OpenAIAudioModel,
-            VoiceInputPreferences.DefaultOpenAIAudioModel)
-        val zhipuKey = secretPreference(R.string.voice_input_zhipu_key, VoiceInputPreferences.ZhipuKey)
-        val openAIPrompt = promptPreference(VoiceInputPreferences.OpenAIPrompt)
-        listOf(
-            engine, modelFiles, keepAlive,
-            openAIBase, openAIKey, openAIAudio, zhipuKey, openAIPrompt, silence, hotwords
-        ).forEach(asrStage::addPreference)
+        listOf(engine, modelFiles, keepAlive, silence).forEach(asrStage::addPreference)
         listOf(postModel, postFiles).forEach(postStage::addPreference)
 
         var downloading: DownloadableVoiceModel? = null
@@ -133,26 +112,16 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
         }
 
         fun refresh() {
-            val selected = VoiceInputPreferences.selectedAsr()
-            val localModel = selected.localModel
+            val (localModel, translator) = VoiceInputPreferences.selectedModels()
             refreshModelFiles(modelFiles, localModel)
-            refreshModelFiles(postFiles, VoiceInputPreferences.selectedPostProcessor())
-            keepAlive.isVisible = localModel != null
+            refreshModelFiles(postFiles, translator)
             keepAlive.isChecked = VoiceInputPreferences.keepModelReady()
-            keepAlive.isEnabled = keepAlive.isChecked ||
-                (localModel != null && VoiceInputPreferences.isModelReady(localModel))
+            keepAlive.isEnabled = keepAlive.isChecked || VoiceInputPreferences.isModelReady(localModel)
             keepAlive.setSummary(
                 if (keepAlive.isEnabled) R.string.voice_input_keep_model_ready_summary
                 else R.string.voice_input_keep_model_ready_unavailable
             )
-            val usesOpenAI = selected == VoiceEngine.OpenAI
-            openAIBase.isVisible = usesOpenAI
-            openAIKey.isVisible = usesOpenAI
-            openAIAudio.isVisible = usesOpenAI
-            openAIPrompt.isVisible = usesOpenAI
-            zhipuKey.isVisible = selected == VoiceEngine.Zhipu
-            silence.isVisible = selected.usesSilenceInterval
-            hotwords.isVisible = selected.usesHotwords
+            silence.isVisible = localModel.backend is LocalVoiceBackend.Segmented
         }
 
         fun download(model: DownloadableVoiceModel) {
@@ -188,7 +157,7 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
         }
 
         modelFiles.setOnPreferenceClickListener {
-            VoiceInputPreferences.selectedAsr().localModel?.let(::download)
+            download(VoiceInputPreferences.selectedAsr())
             true
         }
         postFiles.setOnPreferenceClickListener {
@@ -211,23 +180,9 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
                     ModelKeepAliveService.updateSelection(context)
                 }
                 VoiceInputPreferences.KeepModelReady, VoiceInputPreferences.PostProcessingModel -> refresh()
-                VoiceInputPreferences.Hotwords -> {
-                    if (VoiceInputPreferences.keepModelReady()) ModelKeepAliveService.start(context)
-                }
             }
         }
         refresh()
-    }
-
-    private fun promptPreference(keyValue: String) = EditTextPreference(requireContext()).apply {
-        key = keyValue
-        setTitle(R.string.voice_input_transcription_prompt)
-        setSummary(R.string.voice_input_transcription_prompt_summary)
-        isIconSpaceReserved = false
-        setOnBindEditTextListener {
-            it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            it.isSingleLine = false
-        }
     }
 
     private fun silencePreference() = ListPreference(requireContext()).apply {
@@ -249,31 +204,4 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
             R.string.voice_input_model_download_size,
             Formatter.formatFileSize(context, model.download.size)
         )
-
-    private fun textPreference(title: Int, keyValue: String, default: String, variation: Int = 0) =
-        EditTextPreference(requireContext()).apply {
-            key = keyValue
-            setTitle(title)
-            setDefaultValue(default)
-            isIconSpaceReserved = false
-            summaryProvider = Preference.SummaryProvider<EditTextPreference> { it.text.orEmpty().trim().ifEmpty { default } }
-            setOnBindEditTextListener {
-                it.inputType = InputType.TYPE_CLASS_TEXT or variation
-                it.isSingleLine = true
-            }
-        }
-
-    private fun secretPreference(title: Int, keyValue: String) =
-        EditTextPreference(requireContext()).apply {
-            key = keyValue
-            setTitle(title)
-            isIconSpaceReserved = false
-            summaryProvider = Preference.SummaryProvider<EditTextPreference> {
-                context.getString(if (it.text.isNullOrBlank()) R.string.voice_input_key_missing else R.string.voice_input_key_saved)
-            }
-            setOnBindEditTextListener {
-                it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                it.isSingleLine = true
-            }
-        }
 }

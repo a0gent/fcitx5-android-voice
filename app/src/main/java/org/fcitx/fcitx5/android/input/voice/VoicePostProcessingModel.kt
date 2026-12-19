@@ -14,22 +14,13 @@ internal enum class VoicePostProcessingModel(
     revision: String,
     filename: String,
     size: Long,
-    sha256: String,
-    val eosOverride: Int = -1
+    sha256: String
 ) : DownloadableVoiceModel {
     Plamo(
         "plamo-3-translate-0.8b-q4-k-m", R.string.voice_input_post_model_plamo,
         "pfnet/plamo-3-translate-0.8b-GGUF", "437115d67f543bcf630eac1cdc0735f8cdee4b2e",
         "plamo-3-translate-0.8b-Q4_K_M.gguf", 573_126_848,
         "70891ec70dc7ab4205745a38307867c2881b99239f20327927633abfe4bc9ec6"
-    ),
-    HyMtIq3(
-        "hy-mt3-1.8b-i1-iq3-xs", R.string.voice_input_post_model_hy_iq3,
-        "mradermacher/Hy-MT3-1.8B-i1-GGUF", "cd6e3cb93f4c2d90bcc474d1f2fd95ec2d52c2af",
-        "Hy-MT3-1.8B.i1-IQ3_XS.gguf", 840_136_512,
-        "2f2c35982cd49b4ac62d17e4eb76e7c2ef3d543164c2065c9f9f5f76ab9158b9",
-        // This quant lists "$" as EOS. Use the end-of-turn token from the chat template.
-        eosOverride = 120020
     ),
     HyMtQ4(
         "hy-mt3-1.8b-q4-k-m", R.string.voice_input_post_model_hy_q4,
@@ -67,7 +58,7 @@ internal enum class VoicePostProcessingModel(
                     "<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>$code<|plamo:msg|>"
                 )
             }
-            HyMtIq3, HyMtQ4 -> TranslationPrompt(
+            HyMtQ4 -> TranslationPrompt(
                 "<｜hy_begin▁of▁sentence｜><｜hy_User｜>Translate the following segment into $name, without additional explanation:\n\n",
                 "<｜hy_Assistant｜>"
             )

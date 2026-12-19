@@ -1,5 +1,7 @@
 # Acoustic voice test
 
+This fixture requires an older build with the hotword editor and its original voice logs.
+
 Run from the repository on the Mac connected to V2429:
 
 ```sh

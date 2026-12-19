@@ -143,9 +143,9 @@ class ModelKeepAliveService : Service() {
             context.stopService(Intent(context, ModelKeepAliveService::class.java))
         }
 
-        internal fun <T> openForModel(model: LocalVoiceModelOption?, open: () -> T): T =
+        internal fun <T> openForModel(model: LocalVoiceModelOption, open: () -> T): T =
             synchronized(modelLock) {
-                check(model == null || !LocalVoiceModelDownloader.isUpdating(model)) {
+                check(!LocalVoiceModelDownloader.isUpdating(model)) {
                     "A selected local voice model is being updated"
                 }
                 releaseUnusedModels(model)
@@ -167,7 +167,7 @@ class ModelKeepAliveService : Service() {
         }
 
         internal suspend fun suspendForModelUpdate(context: Context, model: LocalVoiceModelOption) {
-            if (model == VoiceInputPreferences.selectedAsr().localModel) updateSelection(context)
+            if (model == VoiceInputPreferences.selectedAsr()) updateSelection(context)
             recognitionSession.withLock {
                 synchronized(modelLock) {
                     SherpaRecognizerCaches.release(model)
@@ -178,17 +178,11 @@ class ModelKeepAliveService : Service() {
         private fun prewarmModel(model: LocalVoiceModelOption) {
             when (model) {
                 LocalVoiceModelOption.SenseVoiceSmall -> SherpaRecognizerCaches.offline.prewarm(
-                    SherpaCacheKey(model),
+                    model,
                     SenseVoiceSmallVoiceBackend::createRecognizer
                 )
-                LocalVoiceModelOption.FunAsrNano -> {
-                    val hotwords = VoiceInputPreferences.hotwords()
-                    SherpaRecognizerCaches.offline.prewarm(SherpaCacheKey.forModel(model, hotwords)) {
-                        FunAsrNanoVoiceBackend.createRecognizer(hotwords)
-                    }
-                }
                 LocalVoiceModelOption.Zipformer -> SherpaRecognizerCaches.online.prewarm(
-                    SherpaCacheKey(model),
+                    model,
                     ZipformerVoiceBackend::createRecognizer
                 )
             }

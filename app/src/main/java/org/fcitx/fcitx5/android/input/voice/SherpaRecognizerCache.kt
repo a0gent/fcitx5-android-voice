@@ -12,22 +12,12 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-internal data class SherpaCacheKey(
-    val model: LocalVoiceModelOption,
-    val hotwords: List<String> = emptyList()
-) {
-    companion object {
-        fun forModel(model: LocalVoiceModelOption, hotwords: List<String>) =
-            SherpaCacheKey(model, if (model == LocalVoiceModelOption.FunAsrNano) hotwords.toList() else emptyList())
-    }
-}
-
 internal class SherpaRecognizerCache<T : Any>(
     private val releaseAction: (T) -> Unit,
     private val scheduler: ScheduledExecutorService = idleScheduler,
     private val idleTimeoutMs: Long = 180_000L
 ) {
-    private class Entry<T>(val key: SherpaCacheKey, val recognizer: T) {
+    private class Entry<T>(val model: LocalVoiceModelOption, val recognizer: T) {
         var leases = 0
     }
 
@@ -40,9 +30,9 @@ internal class SherpaRecognizerCache<T : Any>(
     private var idleFuture: ScheduledFuture<*>? = null
     private var idleGeneration = 0L
 
-    fun acquire(key: SherpaCacheKey, keepReady: () -> Boolean, factory: () -> T): Lease<T> =
+    fun acquire(model: LocalVoiceModelOption, keepReady: () -> Boolean, factory: () -> T): Lease<T> =
         synchronized(lock) {
-            val entry = getOrCreateLocked(key, factory)
+            val entry = getOrCreateLocked(model, factory)
             entry.leases++
             var closed = false
             Lease(entry.recognizer) {
@@ -59,27 +49,27 @@ internal class SherpaRecognizerCache<T : Any>(
             }
         }
 
-    fun prewarm(key: SherpaCacheKey, factory: () -> T) {
-        synchronized(lock) { getOrCreateLocked(key, factory) }
+    fun prewarm(model: LocalVoiceModelOption, factory: () -> T) {
+        synchronized(lock) { getOrCreateLocked(model, factory) }
     }
 
     fun release(model: LocalVoiceModelOption) {
         synchronized(lock) {
-            if (cached?.key?.model == model) evictLocked()
+            if (cached?.model == model) evictLocked()
         }
     }
 
     fun releaseExcept(model: LocalVoiceModelOption?) {
         synchronized(lock) {
-            if (cached?.key?.model != model) evictLocked()
+            if (cached?.model != model) evictLocked()
         }
     }
 
-    private fun getOrCreateLocked(key: SherpaCacheKey, factory: () -> T): Entry<T> {
+    private fun getOrCreateLocked(model: LocalVoiceModelOption, factory: () -> T): Entry<T> {
         cancelIdleLocked()
-        cached?.takeIf { it.key == key }?.let { return it }
+        cached?.takeIf { it.model == model }?.let { return it }
         evictLocked()
-        return Entry(key, factory()).also { cached = it }
+        return Entry(model, factory()).also { cached = it }
     }
 
     private fun scheduleIdleLocked() {

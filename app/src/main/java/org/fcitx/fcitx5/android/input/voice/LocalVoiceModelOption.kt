@@ -14,18 +14,16 @@ internal enum class LocalVoiceModelOption(
     val backend: LocalVoiceBackend
 ) : DownloadableVoiceModel {
     SenseVoiceSmall("sense-voice-small-int8", R.string.voice_input_model_sense_voice, SenseVoiceSmallVoiceBackend),
-    FunAsrNano("fun-asr-nano-2512", R.string.voice_input_model_fun_asr, FunAsrNanoVoiceBackend),
     Zipformer("zipformer-zh-en", R.string.voice_input_model_zipformer, ZipformerVoiceBackend);
 
     override val download: VoiceModelDownload
         get() = when (this) {
             SenseVoiceSmall -> senseVoiceSmallDownload
             Zipformer -> zipformerDownload
-            FunAsrNano -> funAsrNanoDownload
         }
 
     companion object {
-        fun fromId(id: String?) = entries.firstOrNull { it.id == id } ?: SenseVoiceSmall
+        fun fromId(id: String?) = entries.firstOrNull { it.id == id }
     }
 }
 
@@ -94,43 +92,6 @@ private val zipformerDownload = VoiceModelDownload(
             "tokens.txt",
             56_317,
             "a8e0e4ec53810e433789b54a5c0134a7eaa2ffca595a6334d54c00da858841d3"
-        )
-    )
-)
-
-private val funAsrNanoDownload = VoiceModelDownload(
-    directoryName = "sherpa-onnx-funasr-nano-int8-2025-12-30",
-    baseUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-funasr-nano-int8-2025-12-30/resolve/6f16bd378457e13f36ccf3910df9017f96c346fb",
-    files = listOf(
-        ModelDownloadFile(
-            "encoder_adaptor.int8.onnx",
-            237_792_748,
-            "f36dea2e30fbc33b5db1d7a7265cc976c5e5586c77b042d5adb1ad27c72db422"
-        ),
-        ModelDownloadFile(
-            "llm.int8.onnx",
-            600_356_593,
-            "dfbf9aa3be41bccc257587f151e15c63fbe1b549f2b517f5ccd5bdce3bf4322a"
-        ),
-        ModelDownloadFile(
-            "embedding.int8.onnx",
-            155_584_380,
-            "95e61cd0c9c3b9543339a4cf973c95c116815e745ccc1e0285cbd81f76d18644"
-        ),
-        ModelDownloadFile(
-            "Qwen3-0.6B/tokenizer.json",
-            11_422_654,
-            "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
-        ),
-        ModelDownloadFile(
-            "Qwen3-0.6B/vocab.json",
-            2_776_833,
-            "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
-        ),
-        ModelDownloadFile(
-            "Qwen3-0.6B/merges.txt",
-            1_671_853,
-            "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
         )
     )
 )

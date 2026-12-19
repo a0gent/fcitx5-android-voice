@@ -69,11 +69,8 @@ class StreamingTranscriptionTest {
 
     @Test
     fun missingAndUnknownPreferenceValuesSelectSenseVoice() {
-        assertEquals(LocalVoiceModelOption.SenseVoiceSmall, LocalVoiceModelOption.fromId(null))
-        assertEquals(LocalVoiceModelOption.SenseVoiceSmall, LocalVoiceModelOption.fromId("unknown"))
-        assertTrue(LocalVoiceModelOption.fromId("zipformer-zh-en").backend is LocalVoiceBackend.Streaming)
-        assertTrue(LocalVoiceModelOption.fromId("sense-voice-small-int8").backend is LocalVoiceBackend.Segmented)
-        assertTrue(LocalVoiceModelOption.fromId("fun-asr-nano-2512").backend is LocalVoiceBackend.Segmented)
+        assertTrue(LocalVoiceModelOption.Zipformer.backend is LocalVoiceBackend.Streaming)
+        assertTrue(LocalVoiceModelOption.SenseVoiceSmall.backend is LocalVoiceBackend.Segmented)
     }
 
     private fun audio(count: Int, failure: Throwable? = null) = Channel<FloatArray>(count).apply {

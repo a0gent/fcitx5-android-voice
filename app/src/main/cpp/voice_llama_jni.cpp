@@ -5,7 +5,6 @@
 #include <llama.h>
 
 #include <algorithm>
-#include <cstring>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -108,7 +107,7 @@ std::string translate(llama_model* model, const std::string& prefix, const std::
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_org_fcitx_fcitx5_android_input_voice_LocalLlamaEngine_openNative(
-        JNIEnv* env, jobject, jbyteArray path, jint eosOverride) {
+        JNIEnv* env, jobject, jbyteArray path) {
     try {
         static const bool initialized = [] {
             llama_backend_init();
@@ -117,14 +116,6 @@ Java_org_fcitx_fcitx5_android_input_voice_LocalLlamaEngine_openNative(
         (void) initialized;
         auto params = llama_model_default_params();
         params.n_gpu_layers = 0;
-        // The override array is terminated by an entry with an empty key.
-        llama_model_kv_override overrides[2]{};
-        if (eosOverride >= 0) {
-            overrides[0].tag = LLAMA_KV_OVERRIDE_TYPE_INT;
-            std::strcpy(overrides[0].key, "tokenizer.ggml.eos_token_id");
-            overrides[0].val_i64 = eosOverride;
-            params.kv_overrides = overrides;
-        }
         const auto filename = fromBytes(env, path);
         if (env->ExceptionCheck()) return 0;
         auto* model = llama_model_load_from_file(filename.c_str(), params);

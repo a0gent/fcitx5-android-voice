@@ -12,7 +12,7 @@ internal object LocalLlamaEngine {
     fun open(model: VoicePostProcessingModel): Translator {
         check(!LocalVoiceModelDownloader.isUpdating(model) && model.isReady()) { "The translation model is not installed" }
         nativeLibrary
-        return Translator(openNative(model.modelFile.absolutePath.encodeToByteArray(), model.eosOverride))
+        return Translator(openNative(model.modelFile.absolutePath.encodeToByteArray()))
     }
 
     class Translator(private var handle: Long) : Closeable {
@@ -34,7 +34,7 @@ internal object LocalLlamaEngine {
         fun isActive() = active()
     }
 
-    private external fun openNative(path: ByteArray, eosOverride: Int): Long
+    private external fun openNative(path: ByteArray): Long
     private external fun translateNative(
         handle: Long, prefix: ByteArray, text: ByteArray, suffix: ByteArray, cancellation: Cancellation
     ): ByteArray

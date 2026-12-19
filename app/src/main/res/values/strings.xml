@@ -209,40 +209,24 @@
     <string name="voice_input_missing_post_model">Download %1$s in Voice input settings. Using the transcript.</string>
     <string name="voice_input_post_processing_failed">Translation failed. Using the transcript.</string>
     <string name="voice_input_post_model_plamo" translatable="false">plamo-3-translate-0.8b (Q4_K_M)</string>
-    <string name="voice_input_post_model_hy_iq3" translatable="false">Hy-MT3-1.8B (i1-IQ3_XS)</string>
     <string name="voice_input_post_model_hy_q4" translatable="false">Hy-MT3-1.8B (Q4_K_M)</string>
     <string name="voice_input_post_model_index" translatable="false">Index-Translate-2B (Q4_K_M)</string>
-    <string name="voice_input_model_openai">OpenAI-compatible audio model (remote)</string>
-    <string name="voice_input_model_zhipu">Zhipu glm-asr-2512 (remote)</string>
     <string name="voice_input_local_model_files">Local model files</string>
-    <string name="voice_input_transcription_prompt">Transcription prompt</string>
-    <string name="voice_input_transcription_prompt_summary">Add optional transcription instructions for this model.</string>
-    <string name="voice_input_openai_base_url">OpenAI base URL</string>
-    <string name="voice_input_openai_audio_model">OpenAI audio model name</string>
     <string name="voice_input_missing_local_model">Download the selected voice model in Fcitx5 Voice settings: %1$s</string>
-    <string name="voice_input_model_sense_voice">SenseVoiceSmall int8 (sherpa-onnx) (Fast · ~350–600 MB RAM)</string>
-    <string name="voice_input_model_fun_asr">Fun-ASR-Nano 2512 (sherpa-onnx) (Medium · ~1.2–2 GB RAM)</string>
-    <string name="voice_input_model_zipformer">Streaming Zipformer zh-en (sherpa-onnx) (Fast · ~250–400 MB RAM)</string>
+    <string name="voice_input_model_sense_voice">SenseVoiceSmall (int8, sherpa-onnx)</string>
+    <string name="voice_input_model_zipformer">Streaming Zipformer zh-en (sherpa-onnx)</string>
     <string name="voice_input_model_download_size">Tap to download %1$s (Wi-Fi recommended)</string>
     <string name="voice_input_model_downloading">Downloading local model… %1$d%%</string>
     <string name="voice_input_model_ready">Installed and ready</string>
     <string name="voice_input_model_download_failed">Download failed: %1$s (tap to resume)</string>
-    <string name="voice_input_openai_key">OpenAI API key</string>
     <string name="voice_input_segment_silence">Auto-split silence interval</string>
     <string name="voice_input_segment_silence_ms">%1$d ms</string>
     <string name="voice_input_segment_silence_summary">Split after %1$d ms of silence.</string>
-    <string name="voice_input_zhipu_key">Zhipu API key</string>
-    <string name="voice_input_hotwords">Hotwords</string>
-    <string name="voice_input_hotwords_summary">Separate words with commas or new lines. Used by voice models that support hotwords.</string>
-    <string name="voice_input_key_saved">Saved</string>
-    <string name="voice_input_key_missing">Not configured</string>
     <string name="voice_input_listening">Listening… swipe up to cancel</string>
     <string name="voice_input_recording_hint">Recording…</string>
     <string name="voice_input_cancelled">Voice input cancelled</string>
     <string name="voice_input_processing">Transcribing…</string>
     <string name="voice_input_missing_permission">Microphone permission is required</string>
-    <string name="voice_input_missing_openai_key">Set the OpenAI API key in Fcitx5 Voice settings</string>
-    <string name="voice_input_missing_zhipu_key">Set the Zhipu API key in Fcitx5 Voice settings</string>
     <string name="voice_input_failed">Voice input failed: %1$s</string>
     <string name="voice_input_empty">No speech recognized</string>
     <string name="voice_input_keep_model_ready">Keep local model ready</string>

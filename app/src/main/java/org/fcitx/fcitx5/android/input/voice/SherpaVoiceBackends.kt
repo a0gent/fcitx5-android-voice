@@ -3,7 +3,6 @@
  */
 package org.fcitx.fcitx5.android.input.voice
 
-import com.k2fsa.sherpa.onnx.OfflineFunAsrNanoModelConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
@@ -18,7 +17,7 @@ import java.io.File
 internal object ZipformerVoiceBackend : LocalVoiceBackend.Streaming {
     override fun open(): StreamingRecognizer {
         val lease = SherpaRecognizerCaches.online.acquire(
-            SherpaCacheKey(LocalVoiceModelOption.Zipformer),
+            LocalVoiceModelOption.Zipformer,
             { ModelKeepAliveService.isKeepingReady(LocalVoiceModelOption.Zipformer) },
             ::createRecognizer
         )
@@ -87,9 +86,9 @@ internal object ZipformerVoiceBackend : LocalVoiceBackend.Streaming {
 }
 
 internal object SenseVoiceSmallVoiceBackend : LocalVoiceBackend.Segmented {
-    override fun open(hotwords: List<String>): SegmentRecognizer {
+    override fun open(): SegmentRecognizer {
         val lease = SherpaRecognizerCaches.offline.acquire(
-            SherpaCacheKey(LocalVoiceModelOption.SenseVoiceSmall),
+            LocalVoiceModelOption.SenseVoiceSmall,
             { ModelKeepAliveService.isKeepingReady(LocalVoiceModelOption.SenseVoiceSmall) },
             ::createRecognizer
         )
@@ -109,38 +108,6 @@ internal object SenseVoiceSmallVoiceBackend : LocalVoiceBackend.Segmented {
                         useInverseTextNormalization = true
                     ),
                     tokens = dir.resolve("tokens.txt").absolutePath,
-                    numThreads = 3
-                )
-            )
-        )
-    }
-}
-
-internal object FunAsrNanoVoiceBackend : LocalVoiceBackend.Segmented {
-    override fun open(hotwords: List<String>): SegmentRecognizer {
-        val lease = SherpaRecognizerCaches.offline.acquire(
-            SherpaCacheKey.forModel(LocalVoiceModelOption.FunAsrNano, hotwords),
-            { ModelKeepAliveService.isKeepingReady(LocalVoiceModelOption.FunAsrNano) }
-        ) {
-            createRecognizer(hotwords)
-        }
-        return lease.asSegmentRecognizer()
-    }
-
-    internal fun createRecognizer(hotwords: List<String>): OfflineRecognizer {
-        val model = LocalVoiceModelOption.FunAsrNano
-        check(model.isReady()) { "Fun-ASR-Nano is not installed" }
-        val dir = model.directory()
-        return OfflineRecognizer(
-            config = OfflineRecognizerConfig(
-                modelConfig = OfflineModelConfig(
-                    funasrNano = OfflineFunAsrNanoModelConfig(
-                        encoderAdaptor = dir.resolve("encoder_adaptor.int8.onnx").absolutePath,
-                        llm = dir.resolve("llm.int8.onnx").absolutePath,
-                        embedding = dir.resolve("embedding.int8.onnx").absolutePath,
-                        tokenizer = dir.resolve("Qwen3-0.6B").absolutePath,
-                        hotwords = hotwords.joinToString(",")
-                    ),
                     numThreads = 3
                 )
             )

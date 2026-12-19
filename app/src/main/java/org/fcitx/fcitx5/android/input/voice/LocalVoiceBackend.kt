@@ -8,7 +8,7 @@ import java.io.File
 
 internal sealed interface LocalVoiceBackend {
     interface Segmented : LocalVoiceBackend {
-        fun open(hotwords: List<String>): SegmentRecognizer
+        fun open(): SegmentRecognizer
     }
 
     interface Streaming : LocalVoiceBackend {

@@ -52,7 +52,7 @@ internal object LocalVoiceModelDownloader {
             }
         } finally {
             inProgress.set(null)
-            if (model == VoiceInputPreferences.selectedAsr().localModel) ModelKeepAliveService.updateSelection(appContext)
+            if (model == VoiceInputPreferences.selectedAsr()) ModelKeepAliveService.updateSelection(appContext)
         }
     }
 

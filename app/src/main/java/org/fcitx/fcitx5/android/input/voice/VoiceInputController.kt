@@ -37,17 +37,7 @@ class VoiceInputController(
         val directory: File?
     )
 
-    private data class RecognitionRequest(
-        val engine: VoiceEngine,
-        val language: String,
-        val postProcessingModel: VoicePostProcessingModel?,
-        val hotwords: List<String>,
-        val openAI: OpenAIVoiceConfig,
-        val zhipuKey: String
-    )
-
     private val recorder = WavRecorder(scope)
-    private val client = VoiceTranscriptionClient()
     private var session: ActiveSession? = null
     private var generation = 0L
     private var processing = false
@@ -74,46 +64,32 @@ class VoiceInputController(
             toast(R.string.voice_input_missing_permission)
             return
         }
-        val engine = VoiceInputPreferences.selectedAsr()
-        val request = RecognitionRequest(
-            engine, service.currentInputLanguage(), VoiceInputPreferences.selectedPostProcessor(),
-            VoiceInputPreferences.hotwords(),
-            VoiceInputPreferences.openAIConfig(), VoiceInputPreferences.zhipuKey()
-        )
-        if (engine == VoiceEngine.OpenAI && request.openAI.apiKey.isEmpty()) {
-            toast(R.string.voice_input_missing_openai_key)
+        val (model, postModel) = VoiceInputPreferences.selectedModels()
+        if (!VoiceInputPreferences.isModelReady(model)) {
+            missingModelToast(R.string.voice_input_missing_local_model, model)
             return
         }
-        if (engine == VoiceEngine.Zhipu && request.zhipuKey.isEmpty()) {
-            toast(R.string.voice_input_missing_zhipu_key)
-            return
-        }
-        val missingModel = engine.localModel?.takeUnless(VoiceInputPreferences::isModelReady)
-        if (missingModel != null) {
-            missingModelToast(R.string.voice_input_missing_local_model, missingModel)
-            return
-        }
-        val postModel = request.postProcessingModel
+        val language = service.currentInputLanguage()
         val installedPostModel = postModel?.takeIf(VoiceInputPreferences::isModelReady)
         if (postModel != null && installedPostModel == null) {
             missingModelToast(R.string.voice_input_missing_post_model, postModel)
         }
         val currentGeneration = ++generation
         runCatching {
-            val backend = engine.localModel?.backend
+            val backend = model.backend
             val active = when (backend) {
                 is LocalVoiceBackend.Streaming -> {
                     val recording = recorder.startStreaming()
-                    val worker = startWorker(currentGeneration, installedPostModel, request.language) { postProcessor ->
-                        recognizeStreaming(backend, recording, currentGeneration, request, postProcessor)
+                    val worker = startWorker(currentGeneration, installedPostModel, language) { postProcessor ->
+                        recognizeStreaming(model, backend, recording, currentGeneration, language, postProcessor)
                     }
                     ActiveSession(currentGeneration, recording, worker, null)
                 }
-                null, is LocalVoiceBackend.Segmented -> {
+                is LocalVoiceBackend.Segmented -> {
                     val directory = service.cacheDir.resolve("voice-input/session-$currentGeneration")
                     val recording = recorder.start(directory, VoiceInputPreferences.segmentSilenceMs())
-                    val worker = startWorker(currentGeneration, installedPostModel, request.language) { postProcessor ->
-                        recognizeSegments(backend, recording, request, postProcessor)
+                    val worker = startWorker(currentGeneration, installedPostModel, language) { postProcessor ->
+                        recognizeSegments(model, backend, recording, language, postProcessor)
                     }
                     ActiveSession(currentGeneration, recording, worker, directory)
                 }
@@ -181,53 +157,42 @@ class VoiceInputController(
     }
 
     private suspend fun recognizeStreaming(
+        model: LocalVoiceModelOption,
         backend: LocalVoiceBackend.Streaming,
         recording: WavRecorder.Session<FloatArray>,
         currentGeneration: Long,
-        request: RecognitionRequest,
+        language: String,
         postProcessor: VoicePostProcessor
     ) {
         flow {
-            ModelKeepAliveService.openForModel(request.engine.localModel, backend::open).use { recognizer ->
+            ModelKeepAliveService.openForModel(model, backend::open).use { recognizer ->
                 recognizer.recognize(recording.chunks) { emit(it) }
             }
         }.flowOn(Dispatchers.IO).collect { result ->
             if (currentGeneration != generation) return@collect
             if (result.endpoint) {
-                finishTranscript(result.text, request.language, postProcessor)
+                finishTranscript(result.text, language, postProcessor)
             } else {
-                preview(result.text, service.getCodePointBeforeVoiceInsertion(), request.language)
+                preview(result.text, service.getCodePointBeforeVoiceInsertion(), language)
             }
         }
     }
 
     private suspend fun recognizeSegments(
-        backend: LocalVoiceBackend.Segmented?,
+        model: LocalVoiceModelOption,
+        backend: LocalVoiceBackend.Segmented,
         recording: WavRecorder.Session<File>,
-        request: RecognitionRequest,
+        language: String,
         postProcessor: VoicePostProcessor
     ) {
         var local: SegmentRecognizer? = null
-        val language = request.language
         try {
             withContext(Dispatchers.IO) {
-                local = ModelKeepAliveService.openForModel(request.engine.localModel) {
-                    backend?.open(request.hotwords)
-                }
+                local = ModelKeepAliveService.openForModel(model, backend::open)
             }
             for (audio in recording.chunks) {
                 try {
-                    val raw = when {
-                        local != null -> withContext(Dispatchers.IO) {
-                            checkNotNull(local).transcribe(audio)
-                        }
-                        request.engine == VoiceEngine.OpenAI -> withContext(Dispatchers.IO) {
-                            client.transcribeWithOpenAI(audio, request.hotwords, request.openAI)
-                        }
-                        else -> withContext(Dispatchers.IO) {
-                            client.transcribeWithZhipu(audio, request.hotwords, request.zhipuKey)
-                        }
-                    }
+                    val raw = withContext(Dispatchers.IO) { checkNotNull(local).transcribe(audio) }
                     finishTranscript(raw, language, postProcessor)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
