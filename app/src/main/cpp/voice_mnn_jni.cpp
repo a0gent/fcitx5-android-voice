@@ -248,6 +248,41 @@ Java_org_fcitx_fcitx5_android_input_voice_LocalMnnEngine_finishChunkNative(
     }
 }
 
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_org_fcitx_fcitx5_android_input_voice_LocalMnnEngine_correctTextNative(
+        JNIEnv* env, jobject, jstring config_path, jstring system_prompt, jbyteArray message) {
+    std::lock_guard<std::mutex> lock(engine_mutex);
+    if (chat_session_active) {
+        throwIllegalState(env, "MNN audio session is still active");
+        return nullptr;
+    }
+    try {
+        const auto system = fromJString(env, system_prompt);
+        const auto size = env->GetArrayLength(message);
+        std::string text(size, '\0');
+        env->GetByteArrayRegion(message, 0, size, reinterpret_cast<jbyte*>(text.data()));
+        if (env->ExceptionCheck()) return nullptr;
+
+        ensureLoaded(fromJString(env, config_path), system);
+        if (!engine->beginChatSession()) {
+            throw std::runtime_error("MNN could not begin the text correction session");
+        }
+        chat_session_active = true;
+        std::ostringstream output;
+        engine->responseChatSession({{"system", system}, {"user", text}}, &output, "<eop>", 256);
+        const auto* context = engine->getContext();
+        if (context && context->status == LlmStatus::INTERNAL_ERROR) {
+            throw std::runtime_error("MNN text correction failed: " + engine->getLog());
+        }
+        endChatSession();
+        return toBytes(env, output.str());
+    } catch (const std::exception& error) {
+        endChatSession();
+        throwIllegalState(env, error.what());
+        return nullptr;
+    }
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_org_fcitx_fcitx5_android_input_voice_LocalMnnEngine_endSessionNative(
         JNIEnv*, jobject) {

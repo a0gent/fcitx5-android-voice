@@ -7,7 +7,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -73,10 +72,8 @@ class StreamingTranscriptionTest {
         assertEquals(LocalVoiceModelOption.Qwen, LocalVoiceModelOption.fromId(null))
         assertEquals(LocalVoiceModelOption.Qwen, LocalVoiceModelOption.fromId("unknown"))
         assertTrue(LocalVoiceModelOption.fromId("zipformer-zh-en").backend is LocalVoiceBackend.Streaming)
-        val senseVoice = LocalVoiceModelOption.fromId("sense-voice-small-int8").backend as LocalVoiceBackend.Segmented
-        assertFalse(senseVoice.retryLanguage)
-        val nano = LocalVoiceModelOption.fromId("fun-asr-nano-2512").backend as LocalVoiceBackend.Segmented
-        assertFalse(nano.retryLanguage)
+        assertTrue(LocalVoiceModelOption.fromId("sense-voice-small-int8").backend is LocalVoiceBackend.Segmented)
+        assertTrue(LocalVoiceModelOption.fromId("fun-asr-nano-2512").backend is LocalVoiceBackend.Segmented)
     }
 
     private fun audio(count: Int, failure: Throwable? = null) = Channel<FloatArray>(count).apply {

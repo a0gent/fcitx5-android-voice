@@ -66,6 +66,7 @@ import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.cursor.CursorRange
 import org.fcitx.fcitx5.android.input.cursor.CursorTracker
 import org.fcitx.fcitx5.android.input.voice.ModelKeepAliveService
+import org.fcitx.fcitx5.android.input.voice.voiceLanguageTag
 import org.fcitx.fcitx5.android.input.voice.VoiceInputController
 import org.fcitx.fcitx5.android.input.voice.VoiceInputPreferences
 import org.fcitx.fcitx5.android.input.voice.VoiceState
@@ -99,7 +100,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         inputView?.onVoiceStateUpdate(state)
     }
 
-    fun currentInputLanguage() = fcitx.runImmediately { inputMethodEntryCached.languageCode }
+    fun currentInputLanguage() = fcitx.runImmediately {
+        (if (isReady) currentIme() else inputMethodEntryCached).voiceLanguageTag()
+    }
 
     private var jobs = Channel<Job>(capacity = Channel.UNLIMITED)
 

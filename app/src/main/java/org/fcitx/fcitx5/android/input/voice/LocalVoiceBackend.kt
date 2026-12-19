@@ -8,8 +8,6 @@ import java.io.File
 
 internal sealed interface LocalVoiceBackend {
     interface Segmented : LocalVoiceBackend {
-        val retryLanguage: Boolean get() = false
-
         fun open(hotwords: List<String>, language: String): SegmentRecognizer
     }
 
@@ -31,8 +29,6 @@ internal interface StreamingRecognizer : Closeable {
 internal data class StreamingResult(val text: String, val endpoint: Boolean)
 
 internal object MnnVoiceBackend : LocalVoiceBackend.Segmented {
-    override val retryLanguage = true
-
     override fun open(hotwords: List<String>, language: String): SegmentRecognizer {
         LocalMnnEngine.beginSession(hotwords, language)
         return object : SegmentRecognizer {

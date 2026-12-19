@@ -5,8 +5,6 @@ package org.fcitx.fcitx5.android.input.voice
 
 import android.util.Base64
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -17,32 +15,23 @@ import kotlinx.serialization.json.jsonPrimitive
 import timber.log.Timber
 import java.io.BufferedWriter
 import java.io.File
+import java.io.OutputStream
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.TimeZone
 import java.util.UUID
 
 class VoiceTranscriptionClient {
-    fun transcribe(audio: File, hotwords: List<String>, targetLanguage: String): String {
-        return if (isCurrentTimeZoneChina()) {
-            transcribeWithZhipu(audio, hotwords)
-        } else {
-            transcribeWithOpenAI(audio, hotwords, targetLanguage)
-        }
-    }
-
-    private fun transcribeWithOpenAI(
+    internal fun transcribeWithOpenAI(
         audio: File,
         hotwords: List<String>,
-        targetLanguage: String
+        targetLanguage: String,
+        config: OpenAIVoiceConfig
     ): String {
-        val key = VoiceInputPreferences.openAIKey()
-        require(key.isNotEmpty()) { "OpenAI API key is not configured" }
         val prompt = transcriptionPrompt(hotwords, targetLanguage)
         val audioBase64 = Base64.encodeToString(audio.readBytes(), Base64.NO_WRAP)
         val body = buildJsonObject {
-            put("model", JsonPrimitive("gpt-audio-1.5"))
+            put("model", JsonPrimitive(config.audioModel))
             put("messages", buildJsonArray {
                 add(buildJsonObject {
                     put("role", JsonPrimitive("user"))
@@ -62,24 +51,36 @@ class VoiceTranscriptionClient {
                 })
             })
         }.toString()
-        Timber.d(
-            "OpenAI request: model=gpt-audio-1.5 prompt=%s audioBytes=%d",
-            prompt,
-            audio.length()
-        )
-        val response = postJson(OpenAIEndpoint, key, body)
-        Timber.d("OpenAI response: %s", response)
-        val root = Json.parseToJsonElement(response).jsonObject
-        val content = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject
-            ?.get("message")?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull
-        return content.orEmpty().trim()
+        return openAICompletion(config, body)
     }
 
-    private fun transcribeWithZhipu(
-        audio: File,
-        hotwords: List<String>
-    ): String {
-        val key = VoiceInputPreferences.zhipuKey()
+    internal fun correctWithOpenAI(config: OpenAIVoiceConfig, message: String): String {
+        val body = buildJsonObject {
+            put("model", JsonPrimitive(config.textModel))
+            put("messages", buildJsonArray {
+                add(buildJsonObject {
+                    put("role", JsonPrimitive("system"))
+                    put("content", JsonPrimitive(VoiceTextCorrection.SystemPrompt))
+                })
+                add(buildJsonObject {
+                    put("role", JsonPrimitive("user"))
+                    put("content", JsonPrimitive(message))
+                })
+            })
+        }.toString()
+        return openAICompletion(config, body)
+    }
+
+    private fun openAICompletion(config: OpenAIVoiceConfig, body: String): String {
+        require(config.apiKey.isNotEmpty()) { "OpenAI API key is not configured" }
+        val response = post(config.chatEndpoint, config.apiKey, "application/json") {
+            it.write(body.toByteArray())
+        }
+        return Json.parseToJsonElement(response).jsonObject["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+            ?.get("message")?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+    }
+
+    fun transcribeWithZhipu(audio: File, hotwords: List<String>, key: String): String {
         require(key.isNotEmpty()) { "Zhipu API key is not configured" }
         val boundary = "FcitxVoice-${UUID.randomUUID()}"
         Timber.d(
@@ -87,10 +88,7 @@ class VoiceTranscriptionClient {
             hotwords,
             audio.length()
         )
-        val connection = openConnection(ZhipuEndpoint, key).apply {
-            setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-        }
-        connection.outputStream.use { raw ->
+        val response = post(ZhipuEndpoint, key, "multipart/form-data; boundary=$boundary") { raw ->
             val writer = BufferedWriter(OutputStreamWriter(raw, Charsets.UTF_8))
             fun field(name: String, value: String) {
                 writer.append("--$boundary\r\n")
@@ -106,7 +104,6 @@ class VoiceTranscriptionClient {
             audio.inputStream().use { it.copyTo(raw) }
             raw.write("\r\n--$boundary--\r\n".toByteArray())
         }
-        val response = readResponse(connection)
         Timber.d("Zhipu response: %s", response)
         return Json.parseToJsonElement(response).jsonObject["text"]
             ?.jsonPrimitive?.contentOrNull.orEmpty().trim()
@@ -119,25 +116,25 @@ class VoiceTranscriptionClient {
         append("Hotwords: ")
         append(hotwords.joinToString(", "))
         append("\nOutput language: ")
-        append(targetLanguage)
+        append(voiceLanguageName(targetLanguage) ?: "the spoken language")
     }
 
-    private fun postJson(endpoint: String, key: String, body: String): String {
-        val connection = openConnection(endpoint, key).apply {
-            setRequestProperty("Content-Type", "application/json")
-        }
-        connection.outputStream.use { it.write(body.toByteArray()) }
-        return readResponse(connection)
-    }
-
-    private fun openConnection(endpoint: String, key: String) =
-        (URL(endpoint).openConnection() as HttpURLConnection).apply {
+    private fun post(endpoint: String, key: String, contentType: String, write: (OutputStream) -> Unit): String {
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
             connectTimeout = 30_000
             readTimeout = 90_000
             setRequestProperty("Authorization", "Bearer $key")
+            setRequestProperty("Content-Type", contentType)
         }
+        return try {
+            connection.outputStream.use(write)
+            readResponse(connection)
+        } finally {
+            connection.disconnect()
+        }
+    }
 
     private fun readResponse(connection: HttpURLConnection): String {
         val status = connection.responseCode
@@ -150,17 +147,6 @@ class VoiceTranscriptionClient {
     }
 
     companion object {
-        private const val OpenAIEndpoint = "https://api.openai.com/v1/chat/completions"
         private const val ZhipuEndpoint = "https://open.bigmodel.cn/api/paas/v4/audio/transcriptions"
-        private val ChinaTimeZones = setOf(
-            "Asia/Shanghai",
-            "Asia/Chongqing",
-            "Asia/Harbin",
-            "Asia/Urumqi",
-            "Asia/Kashgar",
-            "PRC"
-        )
-
-        fun isCurrentTimeZoneChina() = TimeZone.getDefault().id in ChinaTimeZones
     }
 }

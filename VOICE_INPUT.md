@@ -6,68 +6,47 @@ upstream keyboard and input engines intact.
 ## Use
 
 1. Install the arm64 APK and enable **Fcitx5 Voice** as an Android input method.
-2. Open **Keyboard settings → Voice input**. Select a **Local voice model** and
-   tap **Model files** to download it. For cloud fallback, configure the API key
-   for the applicable provider.
-3. Hold the space bar to dictate. Release to commit the current utterance, or
-   swipe up to discard it. Text already committed at an endpoint stays in the editor.
+2. Open **Keyboard settings → Voice input** and select a recognition mode.
+   Download the selected local model files or enter the credentials for the remote engines.
+3. Hold the space bar to dictate. Release to finish the current utterance, or
+   swipe up to discard pending output. Text committed at earlier endpoints stays in the editor.
 
-The remote provider is selected from the device time zone: China time zones use
-Zhipu `glm-asr-2512`; other time zones use OpenAI `gpt-audio-1.5`. Each request
-contains the current WAV segment and configured hotwords. Editor text and previous
-transcripts are not included in transcription requests.
+| Recognition mode | Engines and output |
+| --- | --- |
+| End-to-end audio LLM | Local Qwen2.5-Omni-3B-MNN or a remote OpenAI-compatible audio model. The LLM receives each WAV segment and returns the text to insert. |
+| ASR + LLM correction | SenseVoiceSmall, Fun-ASR-Nano, Zipformer or Zhipu `glm-asr-2512` first transcribes the speech. Local Qwen or a remote OpenAI-compatible text model receives each completed transcript, corrects it, and translates or smooths it for the active input method language. |
+| ASR only | The same four ASR engines produce normalized text in the spoken language for direct insertion. |
 
-Local inference is enabled by default. If the selected model is missing or local
-inference is disabled, the app uses the configured regional remote provider.
+The OpenAI audio and text routes share the Base URL and API key. The audio model
+defaults to `gpt-audio-1.5` and the independent text model defaults to
+`gpt-4.1-nano`. Use the Zhipu API key for `glm-asr-2512`. Existing settings
+migrate once to the equivalent recognition mode and provider.
+
+**Keep local model ready** preloads the selected installed local models and
+runs a foreground service to help keep them in memory. The corrected ASR mode
+can retain both a sherpa-onnx recognizer and Qwen. Qwen's correction prompt is
+prewarmed as a fixed prefix, and each segment starts a fresh text-only chat turn.
+The text model receives the current transcript, language and optional hotwords.
 
 | Local model | Recognition and download |
 | --- | --- |
-| Qwen2.5-Omni-3B-MNN (default) | 2.55 GiB, existing Silero VAD, MNN partials per segment, language retry and optional keep-ready service. [Pinned MNN files](https://huggingface.co/taobao-mnn/Qwen2.5-Omni-3B-MNN/tree/00dc2e9131a4bb325b43a47f4210dd6450116687) |
-| Streaming Zipformer (bilingual-zh-en) | 189 MiB, INT8. Receives 16 kHz PCM directly and shows composing text while you speak. Endpoints commit the current result and reset the stream while recording continues. Releasing the space bar flushes the tail. No session duration cap. [Pinned Zipformer files](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20/tree/98590b7ed6443e77b714204da2757d75e1a642f4) |
-| Fun-ASR-Nano (2512) | 963 MiB, INT8. Silero VAD sends complete segments to the offline recognizer, which applies the model's language context and optional hotwords within each segment. Supports Chinese, English and Japanese. [Pinned Fun-ASR-Nano files](https://huggingface.co/csukuangfj/sherpa-onnx-funasr-nano-int8-2025-12-30/tree/6f16bd378457e13f36ccf3910df9017f96c346fb) |
+| Qwen2.5-Omni-3B-MNN | 2.55 GiB. Runs audio transcription or text correction depending on the selected mode. [Pinned MNN files](https://huggingface.co/taobao-mnn/Qwen2.5-Omni-3B-MNN/tree/00dc2e9131a4bb325b43a47f4210dd6450116687) |
+| SenseVoiceSmall | 228 MiB, INT8. Segment-based ASR with inverse text normalization. [Pinned SenseVoice files](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07) |
+| Fun-ASR-Nano (2512) | 963 MiB, INT8. Segment-based ASR with optional hotwords. [Pinned Fun-ASR-Nano files](https://huggingface.co/csukuangfj/sherpa-onnx-funasr-nano-int8-2025-12-30/tree/6f16bd378457e13f36ccf3910df9017f96c346fb) |
+| Streaming Zipformer (bilingual zh-en) | 189 MiB, INT8. Receives PCM directly and uses its own endpoint detector. ASR only shows interim composing text. With correction, endpoints queue as text while audio recognition continues. [Pinned Zipformer files](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20/tree/98590b7ed6443e77b714204da2757d75e1a642f4) |
 
-Both sherpa-onnx models are stored in their own subdirectories under the app's
-`files/models/` directory. Downloads can resume and new model files are checked
-by size and SHA-256 before installation. Zipformer and Fun-ASR-Nano transcribe
-the spoken language directly. Qwen, Fun-ASR-Nano and the cloud providers use
-the configured hotwords.
+Downloads resume into the app's `files/models/` directory. Installation checks
+file size and the pinned SHA-256 where available. The **Auto-split silence interval**
+controls Silero VAD segmentation for WAV-based routes. It offers 500, 800, 1200,
+1500 and 2000 ms with a default of 800 ms. WAV recording retains its 30-second
+limit, and cached WAV files are deleted after use. Zipformer records with PCM
+in memory and has no session duration cap.
 
-MNN receives the original WAV in an
-`<audio>` prompt together with the configured hotwords and fixed transcription
-instructions. The system message contains the transcription instruction and
-configured hotwords. A user message at session startup requests the selected
-Fcitx input method language, with one translation example for Chinese or English.
-Each segment then adds an audio-only user message. Prewarming and session startup use the same
-system prompt; changing hotwords reloads its cached prefix. Audio segments share
-a local session and retain audio history, but
-assistant turns are closed without storing transcript text. The fixed prompt and
-audio history reuse the KV cache.
-
-For both local and remote results, the keyboard removes only trailing `。` and
-`.` characters. Before each segment's preview, it reads the character immediately
-before the insertion or composing-replacement start. If that character exists
-and is not Unicode punctuation, it prefixes `。` for Chinese, `. ` for English,
-or `.` for other languages.
-This character stays local and is never sent to a model. The prefix is part of
-the composing preview and final commit, so cancelling does not insert it alone.
-
-For Qwen and the cloud providers, the first normalized result is classified
-before removing trailing full stops:
-any Unicode Han character or Chinese/fullwidth symbol counts as Chinese; otherwise
-it counts as English. Chinese and English modes retry the same segment once when
-this classification differs from the requested language. The second result is
-used without another language check, including numbers or hotwords. Other
-languages do not use this retry rule. A retry clears the failed composing preview,
-keeps the original insertion prefix, and commits only the accepted attempt.
-Local retries restore the turn's chat/KV checkpoint and replace its audio message,
-without keeping failed text or duplicating the audio turn. Remote retries reuse
-the WAV with the existing request format. Errors and cancellation are not language
-retries.
-
-API keys remain in Android app preferences. Qwen, Fun-ASR-Nano and the remote
-providers use Silero VAD and the 30-second recording limit. Their WAV segments
-are stored in app cache and deleted after transcription. Zipformer processes
-microphone samples in memory.
+The end-to-end local Qwen audio route retains incremental audio chat and the
+fixed-prefix KV cache. Both end-to-end options can retry a Chinese or English
+language mismatch once. ASR results are normalized before insertion or before
+the optional correction request. Insertion punctuation uses the character just
+before the insertion point. That character stays on the device.
 
 ## Build
 

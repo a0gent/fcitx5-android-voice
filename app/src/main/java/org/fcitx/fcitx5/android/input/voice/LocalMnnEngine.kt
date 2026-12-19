@@ -18,12 +18,9 @@ object LocalMnnEngine {
 
     fun isReady() = LocalVoiceModel.isReady()
 
-    fun prewarm() = prewarm(VoiceInputPreferences.hotwords())
-
     @Synchronized
-    fun prewarm(hotwords: List<String>) {
+    internal fun prewarm(systemPrompt: String) {
         check(isReady()) { "The local MNN model is not installed" }
-        val systemPrompt = systemPrompt(hotwords)
         Timber.d("MNN prewarm request: config=%s system=%s", LocalVoiceModel.configFile().absolutePath, systemPrompt)
         nativeLibrary
         modelLoaded = true
@@ -63,6 +60,21 @@ object LocalMnnEngine {
 
     private external fun transcribeNative(audioMessage: String, retry: Boolean, output: PartialOutput): ByteArray
 
+    @Synchronized
+    internal fun correctText(message: String): String {
+        check(isReady()) { "The local MNN model is not installed" }
+        check(!sessionActive) { "MNN audio session is still active" }
+        nativeLibrary
+        modelLoaded = true
+        return correctTextNative(
+            LocalVoiceModel.configFile().absolutePath,
+            VoiceTextCorrection.SystemPrompt,
+            VoiceTextCorrection.asMnnText(message)
+        ).decodeToString().trim()
+    }
+
+    private external fun correctTextNative(configPath: String, systemPrompt: String, message: ByteArray): ByteArray
+
     internal fun systemPrompt(hotwords: List<String>) = """
         Transcribe audio, output the spoken words with punctuation
     """.trimIndent().let { prompt ->
@@ -72,8 +84,9 @@ object LocalMnnEngine {
     internal fun languageMessage(targetLanguage: String): String {
         val locale = Locale.forLanguageTag(targetLanguage.replace('_', '-'))
         val language = when (locale.language) {
-            "zh" -> "简体中文"
+            "zh" -> if (voiceLanguageName(targetLanguage) == "Traditional Chinese") "繁體中文" else "简体中文"
             "en" -> "English"
+            "" -> "the spoken language"
             else -> locale.getDisplayLanguage(Locale.SIMPLIFIED_CHINESE)
         }
         return buildString {
