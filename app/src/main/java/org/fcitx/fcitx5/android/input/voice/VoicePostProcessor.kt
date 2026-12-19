@@ -21,7 +21,7 @@ internal class VoicePostProcessor(
 
     suspend fun process(transcript: String): String {
         if (model == null || prompt == null || transcript.isBlank() || failed) return transcript
-        if (isSameLanguage(transcript, language)) return transcript
+        if (isSameLanguage(transcript, language) || looksLikeTerm(transcript)) return transcript
         return try {
             withContext(Dispatchers.IO) {
                 val context = currentCoroutineContext()
@@ -42,5 +42,17 @@ internal class VoicePostProcessor(
     override fun close() {
         translator?.close()
         translator = null
+    }
+}
+
+internal fun looksLikeTerm(transcript: String): Boolean {
+    if (detectTranscriptLanguage(transcript) != "en") return false
+    val letterWords = transcript.trim()
+        .split(Regex("\\s+"))
+        .map { it.trim { ch -> !ch.isLetterOrDigit() } }
+        .filter { word -> word.any { it.isLetter() } }
+    if (letterWords.isEmpty()) return false
+    return letterWords.all { word ->
+        word.any { it.isDigit() } || word.zipWithNext().any { (a, b) -> a.isLowerCase() && b.isUpperCase() }
     }
 }
