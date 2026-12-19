@@ -13,7 +13,7 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-val voiceVersionCode = 117
+val voiceVersionCode = 118
 
 android {
     namespace = "org.fcitx.fcitx5.android"
