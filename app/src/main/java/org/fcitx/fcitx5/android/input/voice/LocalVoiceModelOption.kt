@@ -10,27 +10,15 @@ import java.io.File
 
 internal enum class LocalVoiceModelOption(
     val id: String,
-    @StringRes val label: Int,
+    @StringRes override val label: Int,
     val backend: LocalVoiceBackend
-) {
+) : DownloadableVoiceModel {
     SenseVoiceSmall("sense-voice-small-int8", R.string.voice_input_model_sense_voice, SenseVoiceSmallVoiceBackend),
     Qwen("qwen-mnn", R.string.voice_input_model_qwen, MnnVoiceBackend),
     FunAsrNano("fun-asr-nano-2512", R.string.voice_input_model_fun_asr, FunAsrNanoVoiceBackend),
     Zipformer("zipformer-zh-en", R.string.voice_input_model_zipformer, ZipformerVoiceBackend);
 
-    fun directory() = if (this == Qwen) LocalVoiceModel.directory()
-    else appContext.filesDir.resolve("models/${download.directoryName}")
-
-    fun isReady() = if (this == Qwen) LocalVoiceModel.isReady()
-    else {
-        val dir = directory()
-        download.files.all { item ->
-            val target = dir.resolve(item.name)
-            target.isFile && target.length() == item.size
-        }
-    }
-
-    val download: VoiceModelDownload
+    override val download: VoiceModelDownload
         get() = when (this) {
             Qwen -> qwenDownload
             SenseVoiceSmall -> senseVoiceSmallDownload
@@ -40,6 +28,19 @@ internal enum class LocalVoiceModelOption(
 
     companion object {
         fun fromId(id: String?) = entries.firstOrNull { it.id == id } ?: Qwen
+    }
+}
+
+internal interface DownloadableVoiceModel {
+    @get:StringRes
+    val label: Int
+    val download: VoiceModelDownload
+
+    fun directory() = appContext.filesDir.resolve("models/${download.directoryName}")
+
+    fun isReady() = download.files.all { item ->
+        val target = directory().resolve(item.name)
+        target.isFile && target.length() == item.size
     }
 }
 

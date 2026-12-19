@@ -59,3 +59,6 @@
 [submodule "third_party/MNN"]
 	path = third_party/MNN
 	url = https://github.com/alibaba/MNN.git
+[submodule "third_party/llama.cpp"]
+	path = third_party/llama.cpp
+	url = https://github.com/ggml-org/llama.cpp.git

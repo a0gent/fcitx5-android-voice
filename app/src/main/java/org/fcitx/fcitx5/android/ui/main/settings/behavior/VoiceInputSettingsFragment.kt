@@ -12,17 +12,20 @@ import androidx.lifecycle.lifecycleScope
 import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
 import androidx.preference.Preference
+import androidx.preference.PreferenceCategory
 import androidx.preference.SwitchPreferenceCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.input.voice.DownloadableVoiceModel
 import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelDownloader
 import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelOption
 import org.fcitx.fcitx5.android.input.voice.ModelKeepAliveService
 import org.fcitx.fcitx5.android.input.voice.VoiceEngine
 import org.fcitx.fcitx5.android.input.voice.VoiceInputPreferences
+import org.fcitx.fcitx5.android.input.voice.VoicePostProcessingModel
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 
 class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
@@ -43,12 +46,17 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         val context = requireContext()
-        val initial = VoiceInputPreferences.selectedEngine()
+        val initial = VoiceInputPreferences.selectedAsr()
         val screen = preferenceManager.createPreferenceScreen(context)
         preferenceScreen = screen
 
+        val asrStage = PreferenceCategory(context).apply { setTitle(R.string.voice_input_asr_stage) }
+        val postStage = PreferenceCategory(context).apply { setTitle(R.string.voice_input_post_stage) }
+        screen.addPreference(asrStage)
+        screen.addPreference(postStage)
+
         val engine = ListPreference(context).apply {
-            key = VoiceInputPreferences.Engine
+            key = VoiceInputPreferences.AsrModel
             setTitle(R.string.voice_input_engine)
             entries = VoiceEngine.entries.map { context.getString(it.label) }.toTypedArray()
             entryValues = VoiceEngine.entries.map { it.id }.toTypedArray()
@@ -57,6 +65,25 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
             isIconSpaceReserved = false
         }
         val modelFiles = Preference(context).apply {
+            setTitle(R.string.voice_input_local_model_files)
+            isIconSpaceReserved = false
+        }
+        val postModel = ListPreference(context).apply {
+            key = VoiceInputPreferences.PostProcessingModel
+            setTitle(R.string.voice_input_post_model)
+            entries = (listOf(context.getString(R.string.voice_input_post_model_none)) +
+                VoicePostProcessingModel.entries.map { context.getString(it.label) }).toTypedArray()
+            entryValues = (listOf(VoicePostProcessingModel.None) +
+                VoicePostProcessingModel.entries.map { it.id }).toTypedArray()
+            setDefaultValue(VoicePostProcessingModel.None)
+            summaryProvider = Preference.SummaryProvider<ListPreference> {
+                val model = VoicePostProcessingModel.fromId(it.value)
+                if (model == null) context.getString(R.string.voice_input_post_model_none)
+                else context.getString(R.string.voice_input_post_model_summary, context.getString(model.label))
+            }
+            isIconSpaceReserved = false
+        }
+        val postFiles = Preference(context).apply {
             setTitle(R.string.voice_input_local_model_files)
             isIconSpaceReserved = false
         }
@@ -88,25 +115,30 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
         listOf(
             engine, modelFiles, keepAlive,
             openAIBase, openAIKey, openAIAudio, zhipuKey, qwenPrompt, openAIPrompt, silence, hotwords
-        ).forEach(screen::addPreference)
+        ).forEach(asrStage::addPreference)
+        listOf(postModel, postFiles).forEach(postStage::addPreference)
 
-        var downloading: LocalVoiceModelOption? = null
+        var downloading: DownloadableVoiceModel? = null
         var downloadPercent = 0L
-        var downloadFailure: Pair<LocalVoiceModelOption, String?>? = null
+        var downloadFailure: Pair<DownloadableVoiceModel, String?>? = null
+
+        fun refreshModelFiles(files: Preference, model: DownloadableVoiceModel?) {
+            files.isVisible = model != null
+            if (model == null) return
+            files.isEnabled = downloading == null && !LocalVoiceModelDownloader.isUpdating(model)
+            files.summary = when {
+                downloading == model -> context.getString(R.string.voice_input_model_downloading, downloadPercent)
+                downloadFailure?.first == model ->
+                    context.getString(R.string.voice_input_model_download_failed, downloadFailure?.second)
+                else -> localModelSummary(context, model)
+            }
+        }
 
         fun refresh() {
-            val selected = VoiceInputPreferences.selectedEngine()
+            val selected = VoiceInputPreferences.selectedAsr()
             val localModel = selected.localModel
-            modelFiles.isVisible = localModel != null
-            if (localModel != null) {
-                modelFiles.isEnabled = downloading == null
-                modelFiles.summary = when {
-                    downloading == localModel -> context.getString(R.string.voice_input_model_downloading, downloadPercent)
-                    downloadFailure?.first == localModel ->
-                        context.getString(R.string.voice_input_model_download_failed, downloadFailure?.second)
-                    else -> localModelSummary(context, localModel)
-                }
-            }
+            refreshModelFiles(modelFiles, localModel)
+            refreshModelFiles(postFiles, VoiceInputPreferences.selectedPostProcessor())
             keepAlive.isVisible = localModel != null
             keepAlive.isChecked = VoiceInputPreferences.keepModelReady()
             keepAlive.isEnabled = keepAlive.isChecked ||
@@ -126,7 +158,7 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
             hotwords.isVisible = selected.usesHotwords
         }
 
-        fun download(model: LocalVoiceModelOption) {
+        fun download(model: DownloadableVoiceModel) {
             if (model.isReady() || downloading != null || LocalVoiceModelDownloader.isUpdating(model)) return
             downloading = model
             downloadPercent = 0
@@ -159,7 +191,11 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
         }
 
         modelFiles.setOnPreferenceClickListener {
-            VoiceInputPreferences.selectedEngine().localModel?.let(::download)
+            VoiceInputPreferences.selectedAsr().localModel?.let(::download)
+            true
+        }
+        postFiles.setOnPreferenceClickListener {
+            VoiceInputPreferences.selectedPostProcessor()?.let(::download)
             true
         }
         keepAlive.setOnPreferenceChangeListener { _, value ->
@@ -173,11 +209,11 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
         }
         listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
-                VoiceInputPreferences.Engine -> {
+                VoiceInputPreferences.AsrModel -> {
                     refresh()
                     ModelKeepAliveService.updateSelection(context)
                 }
-                VoiceInputPreferences.KeepModelReady -> refresh()
+                VoiceInputPreferences.KeepModelReady, VoiceInputPreferences.PostProcessingModel -> refresh()
                 VoiceInputPreferences.Hotwords, VoiceInputPreferences.QwenPrompt -> {
                     if (VoiceInputPreferences.keepModelReady()) ModelKeepAliveService.start(context)
                 }
@@ -210,7 +246,7 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
         isIconSpaceReserved = false
     }
 
-    private fun localModelSummary(context: Context, model: LocalVoiceModelOption): String =
+    private fun localModelSummary(context: Context, model: DownloadableVoiceModel): String =
         if (model.isReady()) context.getString(R.string.voice_input_model_ready)
         else if (model == LocalVoiceModelOption.Qwen) context.getString(R.string.voice_input_model_download)
         else context.getString(

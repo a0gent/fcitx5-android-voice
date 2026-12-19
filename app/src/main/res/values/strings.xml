@@ -200,7 +200,18 @@
     <string name="space_long_press_behavior">Space key long press behavior</string>
     <string name="space_behavior_voice_input">Voice input</string>
     <string name="voice_input_settings">Voice input</string>
-    <string name="voice_input_engine">Voice model / engine</string>
+    <string name="voice_input_engine">ASR model</string>
+    <string name="voice_input_asr_stage">Speech recognition</string>
+    <string name="voice_input_post_stage">Post-processing</string>
+    <string name="voice_input_post_model">Post-processing model</string>
+    <string name="voice_input_post_model_none">Keep the transcript</string>
+    <string name="voice_input_post_model_summary">%1$s · Translates to the current keyboard language</string>
+    <string name="voice_input_missing_post_model">Download %1$s in Voice input settings. Using the transcript.</string>
+    <string name="voice_input_post_processing_failed">Translation failed. Using the transcript.</string>
+    <string name="voice_input_post_model_plamo" translatable="false">plamo-3-translate-0.8b (Q4_K_M)</string>
+    <string name="voice_input_post_model_hy_iq3" translatable="false">Hy-MT3-1.8B (i1-IQ3_XS)</string>
+    <string name="voice_input_post_model_hy_q4" translatable="false">Hy-MT3-1.8B (Q4_K_M)</string>
+    <string name="voice_input_post_model_index" translatable="false">Index-Translate-2B (Q4_K_M)</string>
     <string name="voice_input_model_openai">OpenAI-compatible audio model (remote)</string>
     <string name="voice_input_model_zhipu">Zhipu glm-asr-2512 (remote)</string>
     <string name="voice_input_local_model_files">Local model files</string>

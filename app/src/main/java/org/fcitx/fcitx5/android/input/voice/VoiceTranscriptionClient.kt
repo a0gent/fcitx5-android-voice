@@ -34,11 +34,10 @@ class VoiceTranscriptionClient {
     internal fun transcribeWithOpenAI(
         audio: File,
         hotwords: List<String>,
-        targetLanguage: String,
         config: OpenAIVoiceConfig
     ): String {
         require(config.apiKey.isNotEmpty()) { "OpenAI API key is not configured" }
-        val prompt = transcriptionPrompt(hotwords, targetLanguage, config.prompt)
+        val prompt = transcriptionPrompt(hotwords, config.prompt)
         val audioBase64 = Base64.encodeToString(audio.readBytes(), Base64.NO_WRAP)
         val body = buildJsonObject {
             put("model", JsonPrimitive(config.audioModel))
@@ -99,14 +98,11 @@ class VoiceTranscriptionClient {
 
     internal fun transcriptionPrompt(
         hotwords: List<String>,
-        targetLanguage: String,
         prompt: String
     ): String = buildString {
         if (prompt.isNotEmpty()) appendLine(prompt)
-        append("Hotwords: ")
-        append(hotwords.joinToString(", "))
-        append("\nOutput language: ")
-        append(voiceLanguageName(targetLanguage) ?: "the spoken language")
+        if (hotwords.isNotEmpty()) appendLine("Hotwords: " + hotwords.joinToString(", "))
+        append("Transcribe the audio in the language spoken, preserving the words and adding punctuation. Output only the transcript.")
     }
 
     private fun post(endpoint: String, key: String, contentType: String, write: (OutputStream) -> Unit): String {

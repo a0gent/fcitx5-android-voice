@@ -7,7 +7,6 @@ import androidx.annotation.Keep
 import timber.log.Timber
 import java.io.File
 import java.nio.charset.CharacterCodingException
-import java.util.Locale
 
 object LocalMnnEngine {
     private var modelLoaded = false
@@ -33,12 +32,10 @@ object LocalMnnEngine {
 
     fun transcribe(
         audio: File,
-        targetLanguage: String,
-        retry: Boolean,
         onPartial: (String) -> Unit
     ): String {
         check(isReady()) { "The local MNN model is not installed" }
-        val instruction = audioMessage(audio.absolutePath, if (retry) targetLanguage else null)
+        val instruction = audioMessage(audio.absolutePath)
         Timber.d(
             "MNN request: config=%s audio=%s prompt=%s",
             LocalVoiceModel.configFile().absolutePath,
@@ -48,7 +45,6 @@ object LocalMnnEngine {
         return runCatching {
             transcribeNative(
                 instruction,
-                retry,
                 PartialOutput(onPartial)
             ).decodeToString().trim()
         }.onSuccess {
@@ -58,57 +54,28 @@ object LocalMnnEngine {
         }.getOrThrow()
     }
 
-    private external fun transcribeNative(audioMessage: String, retry: Boolean, output: PartialOutput): ByteArray
+    private external fun transcribeNative(audioMessage: String, output: PartialOutput): ByteArray
 
     internal fun systemPrompt(hotwords: List<String>, prompt: String = "") = buildString {
-        append("Transcribe audio, output the spoken words with punctuation")
+        append("Transcribe audio in the language spoken, output only the spoken words with punctuation")
         if (prompt.isNotEmpty()) append("\n").append(prompt)
         if (hotwords.isNotEmpty()) append("\nHotwords: ").append(hotwords.joinToString(", "))
     }
 
-    internal fun languageMessage(targetLanguage: String): String {
-        val locale = Locale.forLanguageTag(targetLanguage.replace('_', '-'))
-        val language = when (locale.language) {
-            "zh" -> if (voiceLanguageName(targetLanguage) == "Traditional Chinese") "繁體中文" else "简体中文"
-            "en" -> "English"
-            "" -> "the spoken language"
-            else -> locale.getDisplayLanguage(Locale.SIMPLIFIED_CHINESE)
-        }
-        return buildString {
-            append("Output language: $language")
-            when (locale.language) {
-                "zh" -> append("\nExamples:\n<- one plus one?\n-> 一加一?")
-                "en" -> append("\nExamples:\n<- 一加一?\n-> one plus one?")
-            }
-        }
-    }
-
-    internal fun audioMessage(audioPath: String, retryLanguage: String? = null) = buildString {
-        append("<audio>$audioPath</audio>")
-        if (retryLanguage != null) append("\n" + languageMessage(retryLanguage).lineSequence().first())
-    }
+    internal fun audioMessage(audioPath: String) = "<audio>$audioPath</audio>"
 
     @Synchronized
-    internal fun beginSession(hotwords: List<String>, targetLanguage: String, prompt: String) {
+    internal fun beginSession(hotwords: List<String>, prompt: String) {
         check(isReady()) { "The local MNN model is not installed" }
         val systemPrompt = systemPrompt(hotwords, prompt)
-        val languageMessage = languageMessage(targetLanguage)
-        Timber.d("MNN begin session request: language=%s", languageMessage)
         nativeLibrary
         modelLoaded = true
         beginSessionNative(
             LocalVoiceModel.configFile().absolutePath,
-            systemPrompt.encodeToByteArray(),
-            languageMessage
+            systemPrompt.encodeToByteArray()
         )
         sessionActive = true
         Timber.d("MNN begin session response: ready")
-    }
-
-    fun finishChunk() {
-        Timber.d("MNN finish chunk request")
-        finishChunkNative()
-        Timber.d("MNN finish chunk response: finished")
     }
 
     @Synchronized
@@ -146,8 +113,7 @@ object LocalMnnEngine {
     }
 
     private external fun prewarmNative(configPath: String, systemPrompt: ByteArray)
-    private external fun beginSessionNative(configPath: String, systemPrompt: ByteArray, languageMessage: String)
-    private external fun finishChunkNative()
+    private external fun beginSessionNative(configPath: String, systemPrompt: ByteArray)
     private external fun endSessionNative()
     private external fun unloadNative()
 }
@@ -160,8 +126,6 @@ object LocalVoiceModel {
     fun configFile() = directory.resolve("config.json")
 
     fun isReady() = Files.all { directory.resolve(it.name).length() == it.size }
-
-    fun directory() = directory
 
     data class ModelFile(val name: String, val size: Long)
 

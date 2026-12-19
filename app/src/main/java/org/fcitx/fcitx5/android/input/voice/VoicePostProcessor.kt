@@ -1,0 +1,45 @@
+/*
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ */
+package org.fcitx.fcitx5.android.input.voice
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import java.io.Closeable
+
+internal class VoicePostProcessor(
+    private val model: VoicePostProcessingModel?,
+    language: String,
+    private val onFailure: (Exception) -> Unit
+) : Closeable {
+    private val prompt = model?.prompt(language)
+    private var translator: LocalLlamaEngine.Translator? = null
+    private var failed = false
+
+    suspend fun process(transcript: String): String {
+        if (model == null || prompt == null || transcript.isBlank() || failed) return transcript
+        return try {
+            withContext(Dispatchers.IO) {
+                val context = currentCoroutineContext()
+                val engine = translator ?: LocalLlamaEngine.open(model).also { translator = it }
+                engine.translate(transcript, prompt) { context.isActive }
+                    .also { check(it.isNotBlank()) { "The translation model returned no text" } }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            failed = true
+            withContext(Dispatchers.IO) { close() }
+            onFailure(failure)
+            transcript
+        }
+    }
+
+    override fun close() {
+        translator?.close()
+        translator = null
+    }
+}

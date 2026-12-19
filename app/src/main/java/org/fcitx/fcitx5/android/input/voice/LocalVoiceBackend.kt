@@ -8,7 +8,7 @@ import java.io.File
 
 internal sealed interface LocalVoiceBackend {
     interface Segmented : LocalVoiceBackend {
-        fun open(hotwords: List<String>, language: String): SegmentRecognizer
+        fun open(hotwords: List<String>): SegmentRecognizer
     }
 
     interface Streaming : LocalVoiceBackend {
@@ -17,8 +17,7 @@ internal sealed interface LocalVoiceBackend {
 }
 
 internal interface SegmentRecognizer : Closeable {
-    fun transcribe(audio: File, retry: Boolean, onPartial: (String) -> Unit): String
-    fun finishChunk() = Unit
+    fun transcribe(audio: File, onPartial: (String) -> Unit): String
 }
 
 internal interface StreamingRecognizer : Closeable {
@@ -29,13 +28,11 @@ internal interface StreamingRecognizer : Closeable {
 internal data class StreamingResult(val text: String, val endpoint: Boolean)
 
 internal object MnnVoiceBackend : LocalVoiceBackend.Segmented {
-    override fun open(hotwords: List<String>, language: String): SegmentRecognizer {
-        LocalMnnEngine.beginSession(hotwords, language, VoiceInputPreferences.qwenPrompt())
+    override fun open(hotwords: List<String>): SegmentRecognizer {
+        LocalMnnEngine.beginSession(hotwords, VoiceInputPreferences.qwenPrompt())
         return object : SegmentRecognizer {
-            override fun transcribe(audio: File, retry: Boolean, onPartial: (String) -> Unit) =
-                LocalMnnEngine.transcribe(audio, language, retry, onPartial)
-
-            override fun finishChunk() = LocalMnnEngine.finishChunk()
+            override fun transcribe(audio: File, onPartial: (String) -> Unit) =
+                LocalMnnEngine.transcribe(audio, onPartial)
 
             override fun close() = LocalMnnEngine.endSession()
         }

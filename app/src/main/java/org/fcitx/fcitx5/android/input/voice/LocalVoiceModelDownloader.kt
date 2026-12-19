@@ -14,14 +14,14 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicReference
 
 internal object LocalVoiceModelDownloader {
-    private val inProgress = AtomicReference<LocalVoiceModelOption?>()
+    private val inProgress = AtomicReference<DownloadableVoiceModel?>()
 
-    fun isUpdating(model: LocalVoiceModelOption) = inProgress.get() == model
+    fun isUpdating(model: DownloadableVoiceModel) = inProgress.get() == model
 
-    suspend fun download(model: LocalVoiceModelOption, onProgress: suspend (downloaded: Long, total: Long) -> Unit) {
+    suspend fun download(model: DownloadableVoiceModel, onProgress: suspend (downloaded: Long, total: Long) -> Unit) {
         check(inProgress.compareAndSet(null, model)) { "A voice model download is already active" }
         try {
-            ModelKeepAliveService.suspendForModelUpdate(appContext, model)
+            if (model is LocalVoiceModelOption) ModelKeepAliveService.suspendForModelUpdate(appContext, model)
             val directory = model.directory()
             val download = model.download
             var completed = 0L
@@ -53,7 +53,7 @@ internal object LocalVoiceModelDownloader {
             }
         } finally {
             inProgress.set(null)
-            if (model == VoiceInputPreferences.selectedEngine().localModel) ModelKeepAliveService.updateSelection(appContext)
+            if (model == VoiceInputPreferences.selectedAsr().localModel) ModelKeepAliveService.updateSelection(appContext)
         }
     }
 

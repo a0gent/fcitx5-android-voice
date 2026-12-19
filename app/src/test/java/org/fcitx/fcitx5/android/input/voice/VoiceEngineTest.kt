@@ -19,7 +19,6 @@ class VoiceEngineTest {
     @Test
     fun eachEngineExposesOnlyTheSettingsItsRouteUses() {
         val engines = VoiceEngine.entries
-        assertEquals(listOf(VoiceEngine.Qwen, VoiceEngine.OpenAI), engines.filter { it.usesAudioLlm })
         assertEquals(
             listOf(VoiceEngine.FunAsrNano, VoiceEngine.Zhipu, VoiceEngine.Qwen, VoiceEngine.OpenAI),
             engines.filter { it.usesHotwords }
@@ -35,7 +34,7 @@ class VoiceEngineTest {
     @Test
     fun oldAsrModesMigrateTheActiveEngineAndIgnoreAudioProvider() {
         for (mode in listOf("asr-only", "asr-correction")) {
-            for (engine in VoiceEngine.entries.filterNot { it.usesAudioLlm }) {
+            for (engine in VoiceEngine.entries - setOf(VoiceEngine.Qwen, VoiceEngine.OpenAI)) {
                 assertEquals(engine, VoiceEngine.fromTopology(mode, "openai", engine.id))
             }
             for (invalid in listOf(null, "unknown", "qwen-mnn", "openai")) {

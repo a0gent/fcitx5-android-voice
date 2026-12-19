@@ -42,6 +42,7 @@ class VoiceInputController(
     private data class RecognitionRequest(
         val engine: VoiceEngine,
         val language: String,
+        val postProcessingModel: VoicePostProcessingModel?,
         val hotwords: List<String>,
         val openAI: OpenAIVoiceConfig,
         val zhipuKey: String
@@ -75,9 +76,10 @@ class VoiceInputController(
             toast(R.string.voice_input_missing_permission)
             return
         }
-        val engine = VoiceInputPreferences.selectedEngine()
+        val engine = VoiceInputPreferences.selectedAsr()
         val request = RecognitionRequest(
-            engine, service.currentInputLanguage(), VoiceInputPreferences.hotwords(),
+            engine, service.currentInputLanguage(), VoiceInputPreferences.selectedPostProcessor(),
+            VoiceInputPreferences.hotwords(),
             VoiceInputPreferences.openAIConfig(), VoiceInputPreferences.zhipuKey()
         )
         if (engine == VoiceEngine.OpenAI && request.openAI.apiKey.isEmpty()) {
@@ -90,12 +92,13 @@ class VoiceInputController(
         }
         val missingModel = engine.localModel?.takeUnless(VoiceInputPreferences::isModelReady)
         if (missingModel != null) {
-            Toast.makeText(
-                service,
-                service.getString(R.string.voice_input_missing_local_model, service.getString(missingModel.label)),
-                Toast.LENGTH_SHORT
-            ).show()
+            missingModelToast(R.string.voice_input_missing_local_model, missingModel)
             return
+        }
+        val postModel = request.postProcessingModel
+        val installedPostModel = postModel?.takeIf(VoiceInputPreferences::isModelReady)
+        if (postModel != null && installedPostModel == null) {
+            missingModelToast(R.string.voice_input_missing_post_model, postModel)
         }
         val currentGeneration = ++generation
         runCatching {
@@ -103,16 +106,16 @@ class VoiceInputController(
             val active = when (backend) {
                 is LocalVoiceBackend.Streaming -> {
                     val recording = recorder.startStreaming()
-                    val worker = startWorker(currentGeneration) {
-                        recognizeStreaming(backend, recording, currentGeneration, request)
+                    val worker = startWorker(currentGeneration, installedPostModel, request.language) { postProcessor ->
+                        recognizeStreaming(backend, recording, currentGeneration, request, postProcessor)
                     }
                     ActiveSession(currentGeneration, recording, worker, null)
                 }
                 null, is LocalVoiceBackend.Segmented -> {
                     val directory = service.cacheDir.resolve("voice-input/session-$currentGeneration")
                     val recording = recorder.start(directory, VoiceInputPreferences.segmentSilenceMs())
-                    val worker = startWorker(currentGeneration) {
-                        recognizeSegments(backend, recording, request)
+                    val worker = startWorker(currentGeneration, installedPostModel, request.language) { postProcessor ->
+                        recognizeSegments(backend, recording, request, postProcessor)
                     }
                     ActiveSession(currentGeneration, recording, worker, directory)
                 }
@@ -151,28 +154,40 @@ class VoiceInputController(
         cancel(active, clearPreview)
     }
 
-    private fun startWorker(currentGeneration: Long, recognize: suspend () -> Unit) =
-        scope.launch(start = CoroutineStart.LAZY) {
-            try {
-                ModelKeepAliveService.recognitionSession.withLock { recognize() }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Throwable) {
-                if (currentGeneration == generation) showFailure(failure)
-            } finally {
-                if (currentGeneration == generation) {
-                    clearPreviewText()
-                    // Covers recorder errors, recognizer initialization failures and the WAV duration limit.
-                    if (!processing) finish(cancel = false)
+    private fun startWorker(
+        currentGeneration: Long,
+        postModel: VoicePostProcessingModel?,
+        language: String,
+        recognize: suspend (VoicePostProcessor) -> Unit
+    ) = scope.launch(start = CoroutineStart.LAZY) {
+        val postProcessor = VoicePostProcessor(postModel, language, ::showPostProcessingFailure)
+        try {
+            ModelKeepAliveService.recognitionSession.withLock {
+                try {
+                    recognize(postProcessor)
+                } finally {
+                    withContext(NonCancellable + Dispatchers.IO) { postProcessor.close() }
                 }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            if (currentGeneration == generation) showFailure(failure)
+        } finally {
+            if (currentGeneration == generation) {
+                clearPreviewText()
+                // Covers recorder errors, recognizer initialization failures and the WAV duration limit.
+                if (!processing) finish(cancel = false)
+            }
         }
+    }
 
     private suspend fun recognizeStreaming(
         backend: LocalVoiceBackend.Streaming,
         recording: WavRecorder.Session<FloatArray>,
         currentGeneration: Long,
-        request: RecognitionRequest
+        request: RecognitionRequest,
+        postProcessor: VoicePostProcessor
     ) {
         flow {
             ModelKeepAliveService.openForModel(request.engine.localModel, backend::open).use { recognizer ->
@@ -181,13 +196,7 @@ class VoiceInputController(
         }.flowOn(Dispatchers.IO).collect { result ->
             if (currentGeneration != generation) return@collect
             if (result.endpoint) {
-                try {
-                    commitAsrResult(result.text, request.language)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    showFailure(failure)
-                }
+                finishTranscript(result.text, request.language, postProcessor)
             } else {
                 preview(result.text, service.getCodePointBeforeVoiceInsertion(), request.language)
             }
@@ -197,36 +206,29 @@ class VoiceInputController(
     private suspend fun recognizeSegments(
         backend: LocalVoiceBackend.Segmented?,
         recording: WavRecorder.Session<File>,
-        request: RecognitionRequest
+        request: RecognitionRequest,
+        postProcessor: VoicePostProcessor
     ) {
         var local: SegmentRecognizer? = null
         val language = request.language
         try {
             withContext(Dispatchers.IO) {
                 local = ModelKeepAliveService.openForModel(request.engine.localModel) {
-                    backend?.open(request.hotwords, language)
+                    backend?.open(request.hotwords)
                 }
             }
             for (audio in recording.chunks) {
                 try {
-                    if (request.engine.usesAudioLlm) {
-                        val previous = service.getCodePointBeforeVoiceInsertion()
-                        val raw = VoiceTranscriptionRetry.generate(language) { retry ->
-                            currentCoroutineContext().ensureActive()
-                            if (retry) clearPreviewText()
-                            VoiceTranscriptionNormalizer.normalize(
-                                transcribeAudioLlm(audio, local, request, previous, retry)
-                            )
+                    val raw = when {
+                        local != null -> transcribeLocal(audio, checkNotNull(local), language, request.engine == VoiceEngine.Qwen)
+                        request.engine == VoiceEngine.OpenAI -> withContext(Dispatchers.IO) {
+                            client.transcribeWithOpenAI(audio, request.hotwords, request.openAI)
                         }
-                        withContext(Dispatchers.IO) { local?.finishChunk() }
-                        commit(raw, previous, language)
-                    } else {
-                        val raw = withContext(Dispatchers.IO) {
-                            local?.transcribe(audio, retry = false) {}
-                                ?: client.transcribeWithZhipu(audio, request.hotwords, request.zhipuKey)
+                        else -> withContext(Dispatchers.IO) {
+                            client.transcribeWithZhipu(audio, request.hotwords, request.zhipuKey)
                         }
-                        commitAsrResult(raw, language)
                     }
+                    finishTranscript(raw, language, postProcessor)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -241,25 +243,23 @@ class VoiceInputController(
         }
     }
 
-    private suspend fun transcribeAudioLlm(
+    private suspend fun transcribeLocal(
         audio: File,
-        local: SegmentRecognizer?,
-        request: RecognitionRequest,
-        previous: Int?,
-        retry: Boolean
+        recognizer: SegmentRecognizer,
+        language: String,
+        showPreview: Boolean
     ): String = coroutineScope {
-        if (local == null) {
-            return@coroutineScope withContext(Dispatchers.IO) {
-                client.transcribeWithOpenAI(audio, request.hotwords, request.language, request.openAI)
-            }
+        if (!showPreview) {
+            return@coroutineScope withContext(Dispatchers.IO) { recognizer.transcribe(audio) {} }
         }
+        val previous = service.getCodePointBeforeVoiceInsertion()
         val updates = Channel<String>(Channel.CONFLATED)
         val reader = launch {
-            for (raw in updates) preview(raw, previous, request.language)
+            for (raw in updates) preview(raw, previous, language)
         }
         try {
             withContext(Dispatchers.IO) {
-                local.transcribe(audio, retry) { updates.trySend(it) }
+                recognizer.transcribe(audio) { updates.trySend(it) }
             }
         } finally {
             updates.close()
@@ -267,8 +267,11 @@ class VoiceInputController(
         }
     }
 
-    private fun commitAsrResult(raw: String, language: String) {
-        commit(VoiceTranscriptionNormalizer.normalize(raw), service.getCodePointBeforeVoiceInsertion(), language)
+    private suspend fun finishTranscript(raw: String, language: String, postProcessor: VoicePostProcessor) {
+        val transcript = VoiceTranscriptionNormalizer.normalize(raw)
+        val text = postProcessor.process(transcript)
+        currentCoroutineContext().ensureActive()
+        commit(text, service.getCodePointBeforeVoiceInsertion(), language)
     }
 
     private fun commit(raw: String, previous: Int?, language: String): String {
@@ -314,6 +317,15 @@ class VoiceInputController(
         active.worker.join()
         active.recording.chunks.cancel()
         withContext(Dispatchers.IO) { active.directory?.deleteRecursively() }
+    }
+
+    private fun showPostProcessingFailure(error: Exception) {
+        Timber.w(error, "Voice post-processing failed")
+        toast(R.string.voice_input_post_processing_failed)
+    }
+
+    private fun missingModelToast(message: Int, model: DownloadableVoiceModel) {
+        Toast.makeText(service, service.getString(message, service.getString(model.label)), Toast.LENGTH_SHORT).show()
     }
 
     private fun showFailure(error: Throwable) {

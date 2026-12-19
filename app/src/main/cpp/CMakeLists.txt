@@ -20,6 +20,21 @@ set(MNN_ARM82 ON CACHE BOOL "" FORCE)
 set(MNN_BUILD_FOR_ANDROID_COMMAND ON CACHE BOOL "" FORCE)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/MNN" "${CMAKE_CURRENT_BINARY_DIR}/mnn")
 
+# Keep the CPU-only GGUF runtime private to native-lib.
+function(add_voice_llama)
+    set(BUILD_SHARED_LIBS OFF)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    set(CMAKE_C_VISIBILITY_PRESET hidden)
+    set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+    set(GGML_NATIVE OFF)
+    set(GGML_OPENMP OFF)
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/llama.cpp"
+                     "${CMAKE_CURRENT_BINARY_DIR}/llama" EXCLUDE_FROM_ALL)
+    # Debug APKs still need optimized kernels for usable on-device inference.
+    target_compile_options(ggml-cpu PRIVATE "$<$<CONFIG:Debug>:-O2>")
+endfunction()
+add_voice_llama()
+
 # prefab dependency
 find_package(fcitx5 REQUIRED CONFIG)
 get_target_property(FCITX5_CMAKE_MODULES fcitx5::cmake INTERFACE_INCLUDE_DIRECTORIES)
@@ -59,7 +74,7 @@ add_library(pinyin-customphrase STATIC "${CHINESE_ADDONS_PINYIN_DIR}/customphras
 target_include_directories(pinyin-customphrase INTERFACE "${CHINESE_ADDONS_PINYIN_DIR}")
 target_link_libraries(pinyin-customphrase PRIVATE Fcitx5::Utils LibIME::Core)
 
-add_library(native-lib SHARED native-lib.cpp voice_mnn_jni.cpp voice_vad_jni.cpp androidaddonloader/androidaddonloader.cpp)
+add_library(native-lib SHARED native-lib.cpp voice_mnn_jni.cpp voice_llama_jni.cpp voice_vad_jni.cpp androidaddonloader/androidaddonloader.cpp)
 target_include_directories(native-lib PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/MNN/include"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/MNN/transformers/llm/engine/include"
@@ -79,6 +94,7 @@ target_link_libraries(native-lib
         LibIME::Table
         pinyin-customphrase
         MNN
+        llama
         )
 
 # copy module libraries from dependency lib

@@ -8,7 +8,8 @@ import org.fcitx.fcitx5.android.utils.appContext
 import java.util.TimeZone
 
 object VoiceInputPreferences {
-    internal const val Engine = "voice_input_engine"
+    internal const val AsrModel = "voice_input_engine"
+    internal const val PostProcessingModel = "voice_input_post_processing_model"
     private const val LegacyMode = "voice_input_recognition_mode"
     private const val LegacyAudioProvider = "voice_input_audio_provider"
     private const val LegacyAsrEngine = "voice_input_asr_engine"
@@ -34,9 +35,9 @@ object VoiceInputPreferences {
         get() = PreferenceManager.getDefaultSharedPreferences(appContext)
 
     @Synchronized
-    internal fun selectedEngine(): VoiceEngine {
+    internal fun selectedAsr(): VoiceEngine {
         val prefs = preferences
-        val savedEngine = prefs.getString(Engine, null)
+        val savedEngine = prefs.getString(AsrModel, null)
         VoiceEngine.fromId(savedEngine)?.let { return it }
         val selected = when {
             savedEngine != null -> VoiceEngine.SenseVoiceSmall
@@ -60,9 +61,12 @@ object VoiceInputPreferences {
                 }
             }
         }
-        prefs.edit().putString(Engine, selected.id).apply()
+        prefs.edit().putString(AsrModel, selected.id).apply()
         return selected
     }
+
+    internal fun selectedPostProcessor() =
+        VoicePostProcessingModel.fromId(preferences.getString(PostProcessingModel, null))
 
     fun keepModelReady() = preferences.getBoolean(KeepModelReady, false)
 
@@ -89,12 +93,12 @@ object VoiceInputPreferences {
 
     internal fun zhipuKey() = setting(ZhipuKey, "")
 
-    internal fun readyLocalModel() = selectedEngine().localModel?.takeIf(::isModelReady)
+    internal fun readyLocalModel() = selectedAsr().localModel?.takeIf(::isModelReady)
 
-    internal fun isModelReady(model: LocalVoiceModelOption) =
+    internal fun isModelReady(model: DownloadableVoiceModel) =
         !LocalVoiceModelDownloader.isUpdating(model) && model.isReady()
 
-    fun isAvailable() = when (val engine = selectedEngine()) {
+    fun isAvailable() = when (val engine = selectedAsr()) {
         VoiceEngine.OpenAI -> openAIKey().isNotEmpty()
         VoiceEngine.Zhipu -> zhipuKey().isNotEmpty()
         else -> engine.localModel?.let(::isModelReady) == true

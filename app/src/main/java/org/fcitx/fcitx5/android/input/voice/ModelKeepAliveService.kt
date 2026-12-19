@@ -168,7 +168,7 @@ class ModelKeepAliveService : Service() {
         }
 
         internal suspend fun suspendForModelUpdate(context: Context, model: LocalVoiceModelOption) {
-            if (model == VoiceInputPreferences.selectedEngine().localModel) updateSelection(context)
+            if (model == VoiceInputPreferences.selectedAsr().localModel) updateSelection(context)
             recognitionSession.withLock {
                 synchronized(modelLock) {
                     if (model == LocalVoiceModelOption.Qwen) LocalMnnEngine.unload()

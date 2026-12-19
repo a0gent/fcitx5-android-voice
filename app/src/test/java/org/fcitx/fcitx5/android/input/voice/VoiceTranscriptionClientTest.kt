@@ -8,15 +8,11 @@ import org.junit.Test
 
 class VoiceTranscriptionClientTest {
     @Test
-    fun openAIAudioPromptRetainsHotwordsAndTargetLanguage() {
+    fun openAIAudioPromptRetainsHotwordsAndRequestsTheSpokenLanguage() {
         val client = VoiceTranscriptionClient()
-        assertEquals(
-            "Hotwords: Fcitx\nOutput language: Traditional Chinese",
-            client.transcriptionPrompt(listOf("Fcitx"), "zh-Hant-TW", "")
-        )
-        assertEquals(
-            "保留专业术语\nHotwords: Fcitx\nOutput language: Traditional Chinese",
-            client.transcriptionPrompt(listOf("Fcitx"), "zh-Hant-TW", "保留专业术语")
-        )
+        val instruction = "Transcribe the audio in the language spoken, preserving the words and adding punctuation. Output only the transcript."
+        assertEquals(instruction, client.transcriptionPrompt(emptyList(), ""))
+        assertEquals("保留专业术语\nHotwords: Fcitx\n$instruction",
+            client.transcriptionPrompt(listOf("Fcitx"), "保留专业术语"))
     }
 }

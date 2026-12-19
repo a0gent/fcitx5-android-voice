@@ -87,7 +87,7 @@ internal object ZipformerVoiceBackend : LocalVoiceBackend.Streaming {
 }
 
 internal object SenseVoiceSmallVoiceBackend : LocalVoiceBackend.Segmented {
-    override fun open(hotwords: List<String>, language: String): SegmentRecognizer {
+    override fun open(hotwords: List<String>): SegmentRecognizer {
         val lease = SherpaRecognizerCaches.offline.acquire(
             SherpaCacheKey(LocalVoiceModelOption.SenseVoiceSmall),
             { ModelKeepAliveService.isKeepingReady(LocalVoiceModelOption.SenseVoiceSmall) },
@@ -117,7 +117,7 @@ internal object SenseVoiceSmallVoiceBackend : LocalVoiceBackend.Segmented {
 }
 
 internal object FunAsrNanoVoiceBackend : LocalVoiceBackend.Segmented {
-    override fun open(hotwords: List<String>, language: String): SegmentRecognizer {
+    override fun open(hotwords: List<String>): SegmentRecognizer {
         val lease = SherpaRecognizerCaches.offline.acquire(
             SherpaCacheKey.forModel(LocalVoiceModelOption.FunAsrNano, hotwords),
             { ModelKeepAliveService.isKeepingReady(LocalVoiceModelOption.FunAsrNano) }
@@ -149,7 +149,7 @@ internal object FunAsrNanoVoiceBackend : LocalVoiceBackend.Segmented {
 }
 
 private fun SherpaRecognizerCache.Lease<OfflineRecognizer>.asSegmentRecognizer() = object : SegmentRecognizer {
-    override fun transcribe(audio: File, retry: Boolean, onPartial: (String) -> Unit): String {
+    override fun transcribe(audio: File, onPartial: (String) -> Unit): String {
         val wave = WaveReader.readWave(audio.absolutePath)
         val stream = recognizer.createStream()
         return try {

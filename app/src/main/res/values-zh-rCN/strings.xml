@@ -200,7 +200,14 @@
     <string name="space_long_press_behavior">空格键长按行为</string>
     <string name="space_behavior_voice_input">语音输入</string>
     <string name="voice_input_settings">语音输入</string>
-    <string name="voice_input_engine">语音模型 / 引擎</string>
+    <string name="voice_input_engine">语音识别模型</string>
+    <string name="voice_input_asr_stage">语音识别</string>
+    <string name="voice_input_post_stage">后处理</string>
+    <string name="voice_input_post_model">后处理模型</string>
+    <string name="voice_input_post_model_none">保留转写文本</string>
+    <string name="voice_input_post_model_summary">%1$s · 翻译为当前键盘语言</string>
+    <string name="voice_input_missing_post_model">请在语音输入设置中下载 %1$s。将使用转写文本。</string>
+    <string name="voice_input_post_processing_failed">翻译失败，将使用转写文本。</string>
     <string name="voice_input_model_openai">OpenAI 兼容音频模型（远端）</string>
     <string name="voice_input_model_zhipu">智谱 glm-asr-2512（远端）</string>
     <string name="voice_input_local_model_files">本地模型文件</string>
