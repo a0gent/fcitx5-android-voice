@@ -6,20 +6,21 @@ upstream keyboard and input engines intact.
 ## Use
 
 1. Install the arm64 APK and enable **Fcitx5 Voice** as an Android input method.
-2. Open **Keyboard settings → Voice input** and select a recognition mode.
-   Download the selected local model files or enter the credentials for the remote engines.
+2. Open **Keyboard settings → Voice input** and select a **Voice model / engine**.
+   Download local model files or enter the credentials for the selected remote engine.
 3. Hold the space bar to dictate. Release to finish the current utterance, or
    swipe up to discard pending output. Text committed at earlier endpoints stays in the editor.
 
-| Recognition mode | Engines and output |
-| --- | --- |
-| End-to-end audio LLM | Local Qwen2.5-Omni-3B-MNN or a remote OpenAI-compatible audio model. The LLM receives each WAV segment and returns the text to insert. |
-| ASR only | SenseVoiceSmall, Fun-ASR-Nano, Zipformer, or Zhipu `glm-asr-2512`. The engine produces normalized text in the spoken language for direct insertion. |
+The picker lists SenseVoiceSmall, Fun-ASR-Nano, Zipformer, Zhipu
+`glm-asr-2512`, local Qwen2.5-Omni-3B-MNN, and a remote OpenAI-compatible
+audio model. SenseVoiceSmall is the default for new installations. Each
+selection shows its own settings. Older preferences migrate to the engine
+that was active, including the ASR engine used by the former correction mode.
 
-The OpenAI audio route uses the configured Base URL and API key. Its model
-defaults to `gpt-audio-1.5`. Use the Zhipu API key for `glm-asr-2512`. The
-settings page shows the options for the selected mode and engine. A saved
-ASR + LLM correction mode migrates to ASR only and keeps the selected ASR engine.
+The OpenAI audio route uses the configured Base URL and API key and defaults
+to `gpt-audio-1.5`. Zhipu uses its own API key. Qwen and OpenAI each support an
+optional transcription prompt. Hotwords apply to Qwen, OpenAI, Zhipu, and
+Fun-ASR-Nano.
 
 **Keep local model ready** preloads the selected installed local model and
 runs a foreground service to help keep it in memory.

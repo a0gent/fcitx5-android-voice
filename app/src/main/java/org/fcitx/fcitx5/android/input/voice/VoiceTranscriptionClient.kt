@@ -21,6 +21,15 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 
+internal data class OpenAIVoiceConfig(
+    val baseUrl: String,
+    val apiKey: String,
+    val audioModel: String,
+    val prompt: String
+) {
+    val chatEndpoint get() = baseUrl.trimEnd('/').removeSuffix("/chat/completions") + "/chat/completions"
+}
+
 class VoiceTranscriptionClient {
     internal fun transcribeWithOpenAI(
         audio: File,
@@ -29,7 +38,7 @@ class VoiceTranscriptionClient {
         config: OpenAIVoiceConfig
     ): String {
         require(config.apiKey.isNotEmpty()) { "OpenAI API key is not configured" }
-        val prompt = transcriptionPrompt(hotwords, targetLanguage)
+        val prompt = transcriptionPrompt(hotwords, targetLanguage, config.prompt)
         val audioBase64 = Base64.encodeToString(audio.readBytes(), Base64.NO_WRAP)
         val body = buildJsonObject {
             put("model", JsonPrimitive(config.audioModel))
@@ -90,8 +99,10 @@ class VoiceTranscriptionClient {
 
     internal fun transcriptionPrompt(
         hotwords: List<String>,
-        targetLanguage: String
+        targetLanguage: String,
+        prompt: String
     ): String = buildString {
+        if (prompt.isNotEmpty()) appendLine(prompt)
         append("Hotwords: ")
         append(hotwords.joinToString(", "))
         append("\nOutput language: ")

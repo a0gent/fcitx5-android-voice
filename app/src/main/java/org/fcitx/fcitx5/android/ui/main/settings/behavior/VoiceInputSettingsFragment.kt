@@ -21,10 +21,8 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelDownloader
 import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelOption
 import org.fcitx.fcitx5.android.input.voice.ModelKeepAliveService
-import org.fcitx.fcitx5.android.input.voice.VoiceAsr
+import org.fcitx.fcitx5.android.input.voice.VoiceEngine
 import org.fcitx.fcitx5.android.input.voice.VoiceInputPreferences
-import org.fcitx.fcitx5.android.input.voice.VoiceLlmProvider
-import org.fcitx.fcitx5.android.input.voice.VoiceRecognitionMode
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 
 class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
@@ -45,22 +43,21 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         val context = requireContext()
-        val initial = VoiceInputPreferences.recognitionConfig()
+        val initial = VoiceInputPreferences.selectedEngine()
         val screen = preferenceManager.createPreferenceScreen(context)
         preferenceScreen = screen
 
-        val mode = choice(R.string.voice_input_recognition_mode, VoiceInputPreferences.Mode,
-            VoiceRecognitionMode.entries.map { it.id to it.label }, initial.mode.id)
-        val audioProvider = choice(R.string.voice_input_audio_provider, VoiceInputPreferences.AudioProvider,
-            VoiceLlmProvider.entries.map { it.id to it.label }, initial.audioProvider.id)
-        val asr = choice(R.string.voice_input_asr_engine, VoiceInputPreferences.AsrEngine,
-            VoiceAsr.entries.map { it.id to it.label }, initial.asr.id)
-        val qwenFiles = Preference(context).apply {
-            setTitle(R.string.voice_input_qwen_files)
+        val engine = ListPreference(context).apply {
+            key = VoiceInputPreferences.Engine
+            setTitle(R.string.voice_input_engine)
+            entries = VoiceEngine.entries.map { context.getString(it.label) }.toTypedArray()
+            entryValues = VoiceEngine.entries.map { it.id }.toTypedArray()
+            setDefaultValue(initial.id)
+            summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
             isIconSpaceReserved = false
         }
-        val asrFiles = Preference(context).apply {
-            setTitle(R.string.voice_input_asr_files)
+        val modelFiles = Preference(context).apply {
+            setTitle(R.string.voice_input_local_model_files)
             isIconSpaceReserved = false
         }
         val keepAlive = SwitchPreferenceCompat(context).apply {
@@ -86,33 +83,30 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
         val openAIAudio = textPreference(R.string.voice_input_openai_audio_model, VoiceInputPreferences.OpenAIAudioModel,
             VoiceInputPreferences.DefaultOpenAIAudioModel)
         val zhipuKey = secretPreference(R.string.voice_input_zhipu_key, VoiceInputPreferences.ZhipuKey)
+        val qwenPrompt = promptPreference(VoiceInputPreferences.QwenPrompt)
+        val openAIPrompt = promptPreference(VoiceInputPreferences.OpenAIPrompt)
         listOf(
-            mode, audioProvider, asr, asrFiles, qwenFiles, keepAlive,
-            openAIBase, openAIKey, openAIAudio, zhipuKey, silence, hotwords
+            engine, modelFiles, keepAlive,
+            openAIBase, openAIKey, openAIAudio, zhipuKey, qwenPrompt, openAIPrompt, silence, hotwords
         ).forEach(screen::addPreference)
 
         var downloading: LocalVoiceModelOption? = null
         var downloadPercent = 0L
         var downloadFailure: Pair<LocalVoiceModelOption, String?>? = null
 
-        fun updateFiles(row: Preference, model: LocalVoiceModelOption?) {
-            row.isVisible = model != null
-            if (model == null) return
-            row.isEnabled = downloading == null
-            row.summary = when {
-                downloading == model -> context.getString(R.string.voice_input_model_downloading, downloadPercent)
-                downloadFailure?.first == model -> context.getString(R.string.voice_input_model_download_failed, downloadFailure?.second)
-                else -> localModelSummary(context, model)
-            }
-        }
-
         fun refresh() {
-            val selected = VoiceInputPreferences.recognitionConfig()
-            val localModel = selected.captureModel
-            audioProvider.isVisible = selected.audioLlm != null
-            asr.isVisible = selected.activeAsr != null
-            updateFiles(asrFiles, selected.activeAsr?.localModel)
-            updateFiles(qwenFiles, localModel?.takeIf { it == LocalVoiceModelOption.Qwen })
+            val selected = VoiceInputPreferences.selectedEngine()
+            val localModel = selected.localModel
+            modelFiles.isVisible = localModel != null
+            if (localModel != null) {
+                modelFiles.isEnabled = downloading == null
+                modelFiles.summary = when {
+                    downloading == localModel -> context.getString(R.string.voice_input_model_downloading, downloadPercent)
+                    downloadFailure?.first == localModel ->
+                        context.getString(R.string.voice_input_model_download_failed, downloadFailure?.second)
+                    else -> localModelSummary(context, localModel)
+                }
+            }
             keepAlive.isVisible = localModel != null
             keepAlive.isChecked = VoiceInputPreferences.keepModelReady()
             keepAlive.isEnabled = keepAlive.isChecked ||
@@ -121,10 +115,13 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
                 if (keepAlive.isEnabled) R.string.voice_input_keep_model_ready_summary
                 else R.string.voice_input_keep_model_ready_unavailable
             )
-            openAIBase.isVisible = selected.usesOpenAI
-            openAIKey.isVisible = selected.usesOpenAI
-            openAIAudio.isVisible = selected.usesOpenAI
-            zhipuKey.isVisible = selected.usesZhipu
+            val usesOpenAI = selected == VoiceEngine.OpenAI
+            openAIBase.isVisible = usesOpenAI
+            openAIKey.isVisible = usesOpenAI
+            openAIAudio.isVisible = usesOpenAI
+            openAIPrompt.isVisible = usesOpenAI
+            zhipuKey.isVisible = selected == VoiceEngine.Zhipu
+            qwenPrompt.isVisible = selected == VoiceEngine.Qwen
             silence.isVisible = selected.usesSilenceInterval
             hotwords.isVisible = selected.usesHotwords
         }
@@ -161,12 +158,8 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
             }
         }
 
-        asrFiles.setOnPreferenceClickListener {
-            VoiceInputPreferences.recognitionConfig().activeAsr?.localModel?.let(::download)
-            true
-        }
-        qwenFiles.setOnPreferenceClickListener {
-            download(LocalVoiceModelOption.Qwen)
+        modelFiles.setOnPreferenceClickListener {
+            VoiceInputPreferences.selectedEngine().localModel?.let(::download)
             true
         }
         keepAlive.setOnPreferenceChangeListener { _, value ->
@@ -180,13 +173,12 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
         }
         listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
-                VoiceInputPreferences.Mode, VoiceInputPreferences.AudioProvider,
-                VoiceInputPreferences.AsrEngine -> {
+                VoiceInputPreferences.Engine -> {
                     refresh()
                     ModelKeepAliveService.updateSelection(context)
                 }
                 VoiceInputPreferences.KeepModelReady -> refresh()
-                VoiceInputPreferences.Hotwords -> {
+                VoiceInputPreferences.Hotwords, VoiceInputPreferences.QwenPrompt -> {
                     if (VoiceInputPreferences.keepModelReady()) ModelKeepAliveService.start(context)
                 }
             }
@@ -194,16 +186,16 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
         refresh()
     }
 
-    private fun choice(title: Int, keyValue: String, options: List<Pair<String, Int>>, default: String) =
-        ListPreference(requireContext()).apply {
-            key = keyValue
-            setTitle(title)
-            entries = options.map { context.getString(it.second) }.toTypedArray()
-            entryValues = options.map { it.first }.toTypedArray()
-            setDefaultValue(default)
-            summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
-            isIconSpaceReserved = false
+    private fun promptPreference(keyValue: String) = EditTextPreference(requireContext()).apply {
+        key = keyValue
+        setTitle(R.string.voice_input_transcription_prompt)
+        setSummary(R.string.voice_input_transcription_prompt_summary)
+        isIconSpaceReserved = false
+        setOnBindEditTextListener {
+            it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            it.isSingleLine = false
         }
+    }
 
     private fun silencePreference() = ListPreference(requireContext()).apply {
         key = VoiceInputPreferences.SegmentSilence

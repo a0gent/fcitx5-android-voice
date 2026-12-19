@@ -61,6 +61,13 @@ std::string fromJString(JNIEnv* env, jstring value) {
     return result;
 }
 
+std::string fromUtf8Bytes(JNIEnv* env, jbyteArray bytes) {
+    const auto size = env->GetArrayLength(bytes);
+    std::string result(size, '\0');
+    env->GetByteArrayRegion(bytes, 0, size, reinterpret_cast<jbyte*>(result.data()));
+    return result;
+}
+
 void throwIllegalState(JNIEnv* env, const std::string& message) {
     auto clazz = env->FindClass("java/lang/IllegalStateException");
     env->ThrowNew(clazz, message.c_str());
@@ -141,14 +148,16 @@ Java_org_fcitx_fcitx5_android_input_voice_LocalMnnEngine_unloadNative(
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_fcitx_fcitx5_android_input_voice_LocalMnnEngine_prewarmNative(
-        JNIEnv* env, jobject, jstring config_path, jstring system_prompt) {
+        JNIEnv* env, jobject, jstring config_path, jbyteArray system_prompt) {
     try {
         std::lock_guard<std::mutex> lock(engine_mutex);
         if (chat_session_active) {
             __android_log_print(ANDROID_LOG_DEBUG, "fcitx5", "MNN prewarm skipped: chat session active");
             return;
         }
-        ensureLoaded(fromJString(env, config_path), fromJString(env, system_prompt));
+        const auto systemPrompt = fromUtf8Bytes(env, system_prompt);
+        if (env->ExceptionCheck()) return;
+        ensureLoaded(fromJString(env, config_path), systemPrompt);
     } catch (const std::exception& error) {
         throwIllegalState(env, error.what());
     }
@@ -156,11 +165,12 @@ Java_org_fcitx_fcitx5_android_input_voice_LocalMnnEngine_prewarmNative(
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_fcitx_fcitx5_android_input_voice_LocalMnnEngine_beginSessionNative(
-        JNIEnv* env, jobject, jstring config_path, jstring system_prompt, jstring language_message) {
+        JNIEnv* env, jobject, jstring config_path, jbyteArray system_prompt, jstring language_message) {
     try {
         std::lock_guard<std::mutex> lock(engine_mutex);
         endChatSession();
-        const auto systemPrompt = fromJString(env, system_prompt);
+        const auto systemPrompt = fromUtf8Bytes(env, system_prompt);
+        if (env->ExceptionCheck()) return;
         ensureLoaded(fromJString(env, config_path), systemPrompt);
         if (!engine->beginChatSession()) {
             throw std::runtime_error("MNN could not begin the transcription chat session");

@@ -8,13 +8,16 @@ import org.fcitx.fcitx5.android.utils.appContext
 import java.util.TimeZone
 
 object VoiceInputPreferences {
-    internal const val Mode = "voice_input_recognition_mode"
-    internal const val AudioProvider = "voice_input_audio_provider"
-    internal const val AsrEngine = "voice_input_asr_engine"
+    internal const val Engine = "voice_input_engine"
+    private const val LegacyMode = "voice_input_recognition_mode"
+    private const val LegacyAudioProvider = "voice_input_audio_provider"
+    private const val LegacyAsrEngine = "voice_input_asr_engine"
     const val KeepModelReady = "voice_input_keep_model_ready"
     const val OpenAIKey = "voice_input_openai_key"
     internal const val OpenAIBaseUrl = "voice_input_openai_base_url"
     internal const val OpenAIAudioModel = "voice_input_openai_audio_model"
+    internal const val QwenPrompt = "voice_input_qwen_prompt"
+    internal const val OpenAIPrompt = "voice_input_openai_prompt"
     const val ZhipuKey = "voice_input_zhipu_key"
     const val Hotwords = "voice_input_hotwords"
     internal const val SegmentSilence = "voice_input_segment_silence_ms"
@@ -31,33 +34,35 @@ object VoiceInputPreferences {
         get() = PreferenceManager.getDefaultSharedPreferences(appContext)
 
     @Synchronized
-    internal fun recognitionConfig(): VoiceRecognitionConfig {
+    internal fun selectedEngine(): VoiceEngine {
         val prefs = preferences
-        if (!prefs.contains(Mode)) {
-            val legacyModel = LocalVoiceModelOption.fromId(prefs.getString(LegacyLocalModel, null))
-            val preferLocal = prefs.getBoolean(LegacyPreferLocal, true)
-            val useZhipu = TimeZone.getDefault().id in chinaTimeZones
-            val remoteKey = if (useZhipu) zhipuKey() else openAIKey()
-            // Preserve a working legacy fallback once, then keep the selected route explicit.
-            val useLocal = preferLocal && (remoteKey.isEmpty() || legacyModel.isReady())
-            val migrated = VoiceRecognitionConfig.fromLegacy(useLocal, legacyModel, useZhipu)
-            prefs.edit().putString(Mode, migrated.mode.id)
-                .putString(AudioProvider, migrated.audioProvider.id)
-                .putString(AsrEngine, migrated.asr.id)
-                .apply()
-            return migrated
+        val savedEngine = prefs.getString(Engine, null)
+        VoiceEngine.fromId(savedEngine)?.let { return it }
+        val selected = when {
+            savedEngine != null -> VoiceEngine.SenseVoiceSmall
+            prefs.contains(LegacyMode) -> VoiceEngine.fromTopology(
+                prefs.getString(LegacyMode, null),
+                prefs.getString(LegacyAudioProvider, null),
+                prefs.getString(LegacyAsrEngine, null)
+            )
+            else -> {
+                val localModel = LocalVoiceModelOption.fromId(prefs.getString(LegacyLocalModel, null))
+                val useZhipu = TimeZone.getDefault().id in chinaTimeZones
+                val remoteKey = if (useZhipu) zhipuKey() else openAIKey()
+                val modelReady = localModel.isReady()
+                if (prefs.contains(LegacyPreferLocal) || prefs.contains(LegacyLocalModel) || modelReady || remoteKey.isNotEmpty()) {
+                    val preferLocal = prefs.getBoolean(LegacyPreferLocal, true)
+                    // Keep the route that the pre-topology preferences would actually use.
+                    val useLocal = preferLocal && (remoteKey.isEmpty() || modelReady)
+                    VoiceEngine.fromLegacy(useLocal, localModel, useZhipu)
+                } else {
+                    VoiceEngine.SenseVoiceSmall
+                }
+            }
         }
-        val savedMode = prefs.getString(Mode, null)
-        val mode = VoiceRecognitionMode.fromId(savedMode)
-        if (savedMode != mode.id) prefs.edit().putString(Mode, mode.id).apply()
-        return VoiceRecognitionConfig(
-            mode = mode,
-            audioProvider = llmProvider(prefs.getString(AudioProvider, null)),
-            asr = VoiceAsr.entries.firstOrNull { it.id == prefs.getString(AsrEngine, null) } ?: VoiceAsr.SenseVoiceSmall
-        )
+        prefs.edit().putString(Engine, selected.id).apply()
+        return selected
     }
-
-    private fun llmProvider(id: String?) = VoiceLlmProvider.entries.firstOrNull { it.id == id } ?: VoiceLlmProvider.Local
 
     fun keepModelReady() = preferences.getBoolean(KeepModelReady, false)
 
@@ -72,24 +77,27 @@ object VoiceInputPreferences {
 
     internal fun openAIConfig() = OpenAIVoiceConfig(
         setting(OpenAIBaseUrl, DefaultOpenAIBaseUrl), openAIKey(),
-        setting(OpenAIAudioModel, DefaultOpenAIAudioModel)
+        setting(OpenAIAudioModel, DefaultOpenAIAudioModel), setting(OpenAIPrompt, "")
     )
 
     private fun setting(key: String, default: String) =
         preferences.getString(key, null).orEmpty().trim().ifEmpty { default }
 
+    internal fun qwenPrompt() = setting(QwenPrompt, "")
+
     internal fun openAIKey() = setting(OpenAIKey, "")
 
     internal fun zhipuKey() = setting(ZhipuKey, "")
 
-    internal fun readyLocalModel() = recognitionConfig().captureModel?.takeIf(::isModelReady)
+    internal fun readyLocalModel() = selectedEngine().localModel?.takeIf(::isModelReady)
 
     internal fun isModelReady(model: LocalVoiceModelOption) =
         !LocalVoiceModelDownloader.isUpdating(model) && model.isReady()
 
-    fun isAvailable() = recognitionConfig().let {
-        (!it.usesOpenAI || openAIKey().isNotEmpty()) && (!it.usesZhipu || zhipuKey().isNotEmpty()) &&
-            (it.captureModel?.let(::isModelReady) ?: true)
+    fun isAvailable() = when (val engine = selectedEngine()) {
+        VoiceEngine.OpenAI -> openAIKey().isNotEmpty()
+        VoiceEngine.Zhipu -> zhipuKey().isNotEmpty()
+        else -> engine.localModel?.let(::isModelReady) == true
     }
 
     fun hotwords(): List<String> = preferences.getString(Hotwords, "").orEmpty()

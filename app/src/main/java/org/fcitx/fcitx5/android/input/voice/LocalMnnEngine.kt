@@ -21,12 +21,12 @@ object LocalMnnEngine {
     @Synchronized
     internal fun prewarm(systemPrompt: String) {
         check(isReady()) { "The local MNN model is not installed" }
-        Timber.d("MNN prewarm request: config=%s system=%s", LocalVoiceModel.configFile().absolutePath, systemPrompt)
+        Timber.d("MNN prewarm request: config=%s", LocalVoiceModel.configFile().absolutePath)
         nativeLibrary
         modelLoaded = true
         prewarmNative(
             LocalVoiceModel.configFile().absolutePath,
-            systemPrompt
+            systemPrompt.encodeToByteArray()
         )
         Timber.d("MNN prewarm response: ready")
     }
@@ -60,10 +60,10 @@ object LocalMnnEngine {
 
     private external fun transcribeNative(audioMessage: String, retry: Boolean, output: PartialOutput): ByteArray
 
-    internal fun systemPrompt(hotwords: List<String>) = """
-        Transcribe audio, output the spoken words with punctuation
-    """.trimIndent().let { prompt ->
-        if (hotwords.isEmpty()) prompt else "$prompt\nHotwords: ${hotwords.joinToString(", ")}"
+    internal fun systemPrompt(hotwords: List<String>, prompt: String = "") = buildString {
+        append("Transcribe audio, output the spoken words with punctuation")
+        if (prompt.isNotEmpty()) append("\n").append(prompt)
+        if (hotwords.isNotEmpty()) append("\nHotwords: ").append(hotwords.joinToString(", "))
     }
 
     internal fun languageMessage(targetLanguage: String): String {
@@ -89,16 +89,16 @@ object LocalMnnEngine {
     }
 
     @Synchronized
-    fun beginSession(hotwords: List<String>, targetLanguage: String) {
+    internal fun beginSession(hotwords: List<String>, targetLanguage: String, prompt: String) {
         check(isReady()) { "The local MNN model is not installed" }
-        val systemPrompt = systemPrompt(hotwords)
+        val systemPrompt = systemPrompt(hotwords, prompt)
         val languageMessage = languageMessage(targetLanguage)
-        Timber.d("MNN begin session request: system=%s language=%s", systemPrompt, languageMessage)
+        Timber.d("MNN begin session request: language=%s", languageMessage)
         nativeLibrary
         modelLoaded = true
         beginSessionNative(
             LocalVoiceModel.configFile().absolutePath,
-            systemPrompt,
+            systemPrompt.encodeToByteArray(),
             languageMessage
         )
         sessionActive = true
@@ -145,8 +145,8 @@ object LocalMnnEngine {
         Timber.d("MNN unload response: released")
     }
 
-    private external fun prewarmNative(configPath: String, systemPrompt: String)
-    private external fun beginSessionNative(configPath: String, systemPrompt: String, languageMessage: String)
+    private external fun prewarmNative(configPath: String, systemPrompt: ByteArray)
+    private external fun beginSessionNative(configPath: String, systemPrompt: ByteArray, languageMessage: String)
     private external fun finishChunkNative()
     private external fun endSessionNative()
     private external fun unloadNative()

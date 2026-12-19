@@ -30,7 +30,7 @@ internal data class StreamingResult(val text: String, val endpoint: Boolean)
 
 internal object MnnVoiceBackend : LocalVoiceBackend.Segmented {
     override fun open(hotwords: List<String>, language: String): SegmentRecognizer {
-        LocalMnnEngine.beginSession(hotwords, language)
+        LocalMnnEngine.beginSession(hotwords, language, VoiceInputPreferences.qwenPrompt())
         return object : SegmentRecognizer {
             override fun transcribe(audio: File, retry: Boolean, onPartial: (String) -> Unit) =
                 LocalMnnEngine.transcribe(audio, language, retry, onPartial)

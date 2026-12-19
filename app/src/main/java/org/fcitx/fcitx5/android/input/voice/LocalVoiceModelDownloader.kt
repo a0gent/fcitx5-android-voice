@@ -53,7 +53,7 @@ internal object LocalVoiceModelDownloader {
             }
         } finally {
             inProgress.set(null)
-            if (model == VoiceInputPreferences.recognitionConfig().captureModel) ModelKeepAliveService.updateSelection(appContext)
+            if (model == VoiceInputPreferences.selectedEngine().localModel) ModelKeepAliveService.updateSelection(appContext)
         }
     }
 

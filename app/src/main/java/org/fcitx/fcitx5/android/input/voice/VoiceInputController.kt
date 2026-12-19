@@ -40,7 +40,7 @@ class VoiceInputController(
     )
 
     private data class RecognitionRequest(
-        val config: VoiceRecognitionConfig,
+        val engine: VoiceEngine,
         val language: String,
         val hotwords: List<String>,
         val openAI: OpenAIVoiceConfig,
@@ -75,20 +75,20 @@ class VoiceInputController(
             toast(R.string.voice_input_missing_permission)
             return
         }
-        val config = VoiceInputPreferences.recognitionConfig()
+        val engine = VoiceInputPreferences.selectedEngine()
         val request = RecognitionRequest(
-            config, service.currentInputLanguage(), VoiceInputPreferences.hotwords(),
+            engine, service.currentInputLanguage(), VoiceInputPreferences.hotwords(),
             VoiceInputPreferences.openAIConfig(), VoiceInputPreferences.zhipuKey()
         )
-        if (config.usesOpenAI && request.openAI.apiKey.isEmpty()) {
+        if (engine == VoiceEngine.OpenAI && request.openAI.apiKey.isEmpty()) {
             toast(R.string.voice_input_missing_openai_key)
             return
         }
-        if (config.usesZhipu && request.zhipuKey.isEmpty()) {
+        if (engine == VoiceEngine.Zhipu && request.zhipuKey.isEmpty()) {
             toast(R.string.voice_input_missing_zhipu_key)
             return
         }
-        val missingModel = config.captureModel?.takeUnless(VoiceInputPreferences::isModelReady)
+        val missingModel = engine.localModel?.takeUnless(VoiceInputPreferences::isModelReady)
         if (missingModel != null) {
             Toast.makeText(
                 service,
@@ -99,7 +99,7 @@ class VoiceInputController(
         }
         val currentGeneration = ++generation
         runCatching {
-            val backend = config.captureModel?.backend
+            val backend = engine.localModel?.backend
             val active = when (backend) {
                 is LocalVoiceBackend.Streaming -> {
                     val recording = recorder.startStreaming()
@@ -175,7 +175,7 @@ class VoiceInputController(
         request: RecognitionRequest
     ) {
         flow {
-            ModelKeepAliveService.openForModel(request.config.captureModel, backend::open).use { recognizer ->
+            ModelKeepAliveService.openForModel(request.engine.localModel, backend::open).use { recognizer ->
                 recognizer.recognize(recording.chunks) { emit(it) }
             }
         }.flowOn(Dispatchers.IO).collect { result ->
@@ -203,13 +203,13 @@ class VoiceInputController(
         val language = request.language
         try {
             withContext(Dispatchers.IO) {
-                local = ModelKeepAliveService.openForModel(request.config.captureModel) {
+                local = ModelKeepAliveService.openForModel(request.engine.localModel) {
                     backend?.open(request.hotwords, language)
                 }
             }
             for (audio in recording.chunks) {
                 try {
-                    if (request.config.audioLlm != null) {
+                    if (request.engine.usesAudioLlm) {
                         val previous = service.getCodePointBeforeVoiceInsertion()
                         val raw = VoiceTranscriptionRetry.generate(language) { retry ->
                             currentCoroutineContext().ensureActive()

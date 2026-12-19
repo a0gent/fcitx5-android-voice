@@ -18,6 +18,14 @@ class LocalMnnEnginePromptTest {
     }
 
     @Test
+    fun appendsOptionalInstructionsToTheFixedPrompt() {
+        assertEquals(
+            "Transcribe audio, output the spoken words with punctuation\n保留专业术语\nHotwords: Fcitx",
+            LocalMnnEngine.systemPrompt(listOf("Fcitx"), "保留专业术语")
+        )
+    }
+
+    @Test
     fun buildsEnglishMessages() {
         assertEquals(
             "Output language: English\nExamples:\n<- 一加一?\n-> one plus one?",

@@ -168,7 +168,7 @@ class ModelKeepAliveService : Service() {
         }
 
         internal suspend fun suspendForModelUpdate(context: Context, model: LocalVoiceModelOption) {
-            if (model == VoiceInputPreferences.recognitionConfig().captureModel) updateSelection(context)
+            if (model == VoiceInputPreferences.selectedEngine().localModel) updateSelection(context)
             recognitionSession.withLock {
                 synchronized(modelLock) {
                     if (model == LocalVoiceModelOption.Qwen) LocalMnnEngine.unload()
@@ -180,7 +180,7 @@ class ModelKeepAliveService : Service() {
         private fun prewarmModel(model: LocalVoiceModelOption) {
             when (model) {
                 LocalVoiceModelOption.Qwen -> LocalMnnEngine.prewarm(
-                    LocalMnnEngine.systemPrompt(VoiceInputPreferences.hotwords())
+                    LocalMnnEngine.systemPrompt(VoiceInputPreferences.hotwords(), VoiceInputPreferences.qwenPrompt())
                 )
                 LocalVoiceModelOption.SenseVoiceSmall -> SherpaRecognizerCaches.offline.prewarm(
                     SherpaCacheKey(model),
