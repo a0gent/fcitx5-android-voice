@@ -23,7 +23,6 @@ import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.voice.ModelKeepAliveService
-import org.fcitx.fcitx5.android.input.voice.TempSdCardModelMigration
 import org.fcitx.fcitx5.android.input.voice.VoiceLocalEngineProvider
 import org.fcitx.fcitx5.android.input.voice.VoiceLocalModelKit
 import org.fcitx.fcitx5.android.ui.main.LogActivity
@@ -132,8 +131,6 @@ class FcitxApplication : Application() {
         AppPrefs.init(sharedPrefs)
         // Shared /sdcard/LocalAIModels storage + top-priority engine host for peer apps.
         VoiceLocalModelKit.init(this)
-        // TODO(TEMP-MIGRATION): Remove after Albert completes on-device SD card migration
-        TempSdCardModelMigration.install(this)
         // record last pid for crash logs
         AppPrefs.getInstance().internal.pid.apply {
             val currentPid = Process.myPid()

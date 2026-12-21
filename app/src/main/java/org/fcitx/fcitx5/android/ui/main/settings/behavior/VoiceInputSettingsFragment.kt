@@ -28,7 +28,6 @@ import org.fcitx.fcitx5.android.input.voice.LocalVoiceBackend
 import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelDownloader
 import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelOption
 import org.fcitx.fcitx5.android.input.voice.ModelKeepAliveService
-import org.fcitx.fcitx5.android.input.voice.TempSdCardModelMigration
 import org.fcitx.fcitx5.android.input.voice.VoiceInputPreferences
 import org.fcitx.fcitx5.android.input.voice.VoicePostProcessingModel
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
@@ -147,8 +146,6 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
             files.isEnabled = downloading == null && !LocalVoiceModelDownloader.isUpdating(model)
             files.summary = when {
                 downloading == model -> context.getString(R.string.voice_input_model_downloading, downloadPercent)
-                // TODO(TEMP-MIGRATION): Remove after Albert completes on-device SD card migration
-                TempSdCardModelMigration.hasLegacyFiles(model.id) -> context.getString(R.string.voice_input_model_legacy_files)
                 downloadFailure?.first == model ->
                     context.getString(R.string.voice_input_model_download_failed, downloadFailure?.second)
                 else -> localModelSummary(context, model)
@@ -176,8 +173,6 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
 
         fun download(model: DownloadableVoiceModel) {
             if (model.isReady() || downloading != null || LocalVoiceModelDownloader.isUpdating(model)) return
-            // TODO(TEMP-MIGRATION): Remove after Albert completes on-device SD card migration
-            if (TempSdCardModelMigration.hasLegacyFiles(model.id)) return openModelManager()
             downloading = model
             downloadPercent = 0
             downloadFailure = null

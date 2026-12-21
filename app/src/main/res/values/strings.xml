@@ -241,7 +241,6 @@
     <string name="voice_input_model_storage_private">App-private folder. Tap to allow All files access and share models in %1$s</string>
     <string name="voice_input_model_manager">Manage local models</string>
     <string name="voice_input_model_manager_summary">Download, delete and check the shared models and engine host</string>
-    <string name="voice_input_model_legacy_files">Found in the old private folder. Tap to move it to the SD card without downloading</string>
     <string name="space_behavior_none">None</string>
     <string name="space_behavior_enumerate">Enumerate input methods</string>
     <string name="space_behavior_activate">Toggle input method activate state</string>

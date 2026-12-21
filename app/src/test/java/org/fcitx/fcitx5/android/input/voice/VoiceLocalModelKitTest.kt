@@ -21,8 +21,7 @@ class VoiceLocalModelKitTest {
 
     @Test
     fun everyVoiceModelResolvesInTheSharedCatalogUnderItsLegacyDirectory() {
-        // The kit's private fallback is files/models/<dir>, the IME's pre-kit layout, so
-        // existing installs keep working until storage access is granted and migrated.
+        // The shared catalog also supplies directory names for the private files/models fallback.
         val legacyDirs = mapOf(
             LocalVoiceModelOption.SenseVoiceSmall to "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
             LocalVoiceModelOption.Zipformer to "sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20",
