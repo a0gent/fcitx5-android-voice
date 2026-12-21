@@ -49,8 +49,24 @@ Interim composing text shows ASR output while recording. The app normalizes
 the transcript and applies the existing insertion punctuation before
 committing the result.
 
-Model downloads resume into the app's `files/models/` directory. The app
-checks the file size and the pinned SHA-256.
+PLaMo prompts carry an explicit source language: SenseVoiceSmall's language
+label (falling back to script detection) becomes the PFML3
+`input lang` attribute, e.g. `zh-hans`. This keeps Chinese place names such as
+东直门 from being read as Japanese and romanized.
+
+## Shared model storage
+
+Models are managed by the closed-source `app.localmodel:local-model-kit`
+library (resolved from `mavenLocal()`), shared with Flash Translate. With
+**All files access** granted, models live in `/sdcard/LocalAIModels/<model>`;
+otherwise they stay in the app's `files/models/` directory. Downloads resume,
+fall back to hf-mirror.com and check the file size and pinned SHA-256.
+**Voice input → Shared local models** shows the storage location, requests the
+permission and opens the shared model manager.
+
+The IME is the highest-priority engine host (IME 10 > Flash Translate 20). It
+exports `SharedEngineHostService` so whitelisted peers reuse its warm
+SenseVoiceSmall and PLaMo-3-Translate engines over AIDL.
 
 ## Build
 

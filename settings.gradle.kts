@@ -13,6 +13,10 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Closed-source shared model kit, published locally from local-model-kit.
+        mavenLocal {
+            content { includeGroup("app.localmodel") }
+        }
     }
 }
 

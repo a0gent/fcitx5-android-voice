@@ -62,8 +62,48 @@ internal fun detectTranscriptLanguage(text: String): String? {
     }
 }
 
-internal fun isSameLanguage(transcript: String, targetLanguage: String): Boolean {
-    val detected = detectTranscriptLanguage(transcript) ?: return false
+internal fun isSameLanguage(transcript: String, targetLanguage: String): Boolean =
+    isSourceSameAsTarget(detectTranscriptLanguage(transcript), targetLanguage)
+
+private val senseVoiceLanguages = setOf("zh", "en", "ja", "ko", "yue")
+private val languageSubtag = Regex("[a-z]{2,3}")
+
+/** Normalizes SenseVoice's language token (`<|zh|>`, `yue`, `<|nospeech|>`...) to a tag or null. */
+internal fun senseVoiceLanguage(raw: String?): String? =
+    raw?.trim()?.removePrefix("<|")?.removeSuffix("|>")?.lowercase(Locale.ROOT)
+        ?.takeIf { it in senseVoiceLanguages }
+
+/**
+ * Source language of an ASR transcript. The recognizer's own language label wins unless the
+ * transcript's script plainly contradicts it; script detection is the fallback.
+ */
+internal fun resolveTranscriptLanguage(asrLanguage: String?, transcript: String): String? {
+    val detected = detectTranscriptLanguage(transcript)
+    val reported = senseVoiceLanguage(asrLanguage) ?: return detected
+    val compatible = detected == null || detected == reported ||
+        // Kanji-only Japanese and Cantonese both read as Han script.
+        (detected == "zh" && (reported == "ja" || reported == "yue"))
+    return if (compatible) reported else detected
+}
+
+/**
+ * PLaMo-3 Translate language code (`zh-hans`, `zh-hant`, `en`, `ja`...) for a language tag,
+ * or null when the tag does not name a concrete language (`""`, `auto`, `und`...).
+ */
+internal fun plamoLanguageCode(tag: String?): String? {
+    val clean = tag?.trim()?.replace('_', '-')?.takeIf { it.isNotEmpty() } ?: return null
+    if (clean.equals("yue", ignoreCase = true)) return "zh-hant"
+    val name = voiceLanguageName(clean) ?: return null
+    return when (name) {
+        "Simplified Chinese" -> "zh-hans"
+        "Traditional Chinese" -> "zh-hant"
+        else -> Locale.forLanguageTag(clean).language.takeIf { it.matches(languageSubtag) && it != "und" }
+    }
+}
+
+/** Whether [sourceLanguage] already is the target language (Chinese variants compare equal). */
+internal fun isSourceSameAsTarget(sourceLanguage: String?, targetLanguage: String): Boolean {
+    val source = sourceLanguage?.let { if (it == "yue") "zh" else Locale.forLanguageTag(it.replace('_', '-')).language }
     val target = Locale.forLanguageTag(targetLanguage.replace('_', '-')).language
-    return target.isNotEmpty() && detected == target
+    return !source.isNullOrEmpty() && target.isNotEmpty() && source == target
 }

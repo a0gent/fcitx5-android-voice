@@ -28,6 +28,11 @@
         <intent>
             <action android:name="android.view.InputMethod" />
         </intent>
+        <!-- local-model-kit peers; re-declared because removeAll above drops library queries -->
+        <intent>
+            <action android:name="app.localmodel.kit.action.ENGINE_HOST" />
+        </intent>
+        <package android:name="app.flashtranslate" />
     </queries>
 
     <permission

@@ -49,6 +49,9 @@ internal class SherpaRecognizerCache<T : Any>(
             }
         }
 
+    /** The model whose recognizer is currently cached, if any. */
+    fun cachedModel(): LocalVoiceModelOption? = synchronized(lock) { cached?.model }
+
     fun prewarm(model: LocalVoiceModelOption, factory: () -> T) {
         synchronized(lock) { getOrCreateLocked(model, factory) }
     }

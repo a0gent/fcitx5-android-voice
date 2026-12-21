@@ -232,6 +232,13 @@
     <string name="voice_input_model_notification_channel">语音模型保持</string>
     <string name="voice_input_model_keeping_ready">正在提高语音进程优先级，以便将本地模型保留在内存中</string>
     <string name="voice_input_release_model">释放模型</string>
+    <string name="voice_input_shared_models">共享本地模型</string>
+    <string name="voice_input_model_storage">模型存储位置</string>
+    <string name="voice_input_model_storage_shared">共享 SD 卡：%1$s（与 Flash Translate 共用）</string>
+    <string name="voice_input_model_storage_private">应用私有目录。点按授予“所有文件访问权限”，以便在 %1$s 共享模型</string>
+    <string name="voice_input_model_manager">本地模型管理</string>
+    <string name="voice_input_model_manager_summary">下载、删除共享模型，查看引擎持有者</string>
+    <string name="voice_input_model_legacy_files">旧私有目录中已有该模型，点按前往一次性迁移到 SD 卡，无需重新下载</string>
     <string name="space_behavior_none">无</string>
     <string name="space_behavior_enumerate">轮换输入法</string>
     <string name="space_behavior_activate">在当前输入法和第一个输入法之间切换</string>

@@ -15,13 +15,19 @@ internal class VoicePostProcessor(
     private val language: String,
     private val onFailure: (Exception) -> Unit
 ) : Closeable {
-    private val prompt = model?.prompt(language)
     private var translator: LocalLlamaEngine.Translator? = null
     private var failed = false
 
-    suspend fun process(transcript: String): String {
-        if (model == null || prompt == null || transcript.isBlank() || failed) return transcript
-        if (isSameLanguage(transcript, language) || looksLikeTerm(transcript)) return transcript
+    /**
+     * Translates [transcript] into the keyboard language. [asrLanguage] is the recognizer's
+     * language label (SenseVoice `<|zh|>` etc.); together with script detection it becomes
+     * the explicit source language of the translation prompt.
+     */
+    suspend fun process(transcript: String, asrLanguage: String? = null): String {
+        if (model == null || transcript.isBlank() || failed) return transcript
+        val source = resolveTranscriptLanguage(asrLanguage, transcript)
+        val prompt = model.prompt(language, source) ?: return transcript
+        if (isSourceSameAsTarget(source, language) || looksLikeTerm(transcript)) return transcript
         return try {
             withContext(Dispatchers.IO) {
                 val context = currentCoroutineContext()

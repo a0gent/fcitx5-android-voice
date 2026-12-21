@@ -17,8 +17,11 @@ internal sealed interface LocalVoiceBackend {
 }
 
 internal interface SegmentRecognizer : Closeable {
-    fun transcribe(audio: File): String
+    fun transcribe(audio: File): RecognizedSegment
 }
+
+/** [language] is the recognizer's own language label (SenseVoice `<|zh|>`), if it reports one. */
+internal data class RecognizedSegment(val text: String, val language: String? = null)
 
 internal interface StreamingRecognizer : Closeable {
     fun accept(samples: FloatArray): StreamingResult

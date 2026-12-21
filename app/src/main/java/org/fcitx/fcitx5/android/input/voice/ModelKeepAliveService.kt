@@ -152,6 +152,18 @@ class ModelKeepAliveService : Service() {
                 open()
             }
 
+        /**
+         * Runs [block] under the recognizer lock without evicting other cached models, for
+         * engine-host requests from peer apps (see [VoiceLocalEngineProvider]).
+         */
+        internal fun <T> withModelLock(model: LocalVoiceModelOption, block: () -> T): T =
+            synchronized(modelLock) {
+                check(!LocalVoiceModelDownloader.isUpdating(model)) {
+                    "A selected local voice model is being updated"
+                }
+                block()
+            }
+
         private fun releaseUnusedModels(model: LocalVoiceModelOption?) {
             synchronized(modelLock) {
                 SherpaRecognizerCaches.releaseExcept(model)

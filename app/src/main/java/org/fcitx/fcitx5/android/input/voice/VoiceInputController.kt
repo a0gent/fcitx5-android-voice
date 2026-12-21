@@ -192,8 +192,8 @@ class VoiceInputController(
             }
             for (audio in recording.chunks) {
                 try {
-                    val raw = withContext(Dispatchers.IO) { checkNotNull(local).transcribe(audio) }
-                    finishTranscript(raw, language, postProcessor)
+                    val segment = withContext(Dispatchers.IO) { checkNotNull(local).transcribe(audio) }
+                    finishTranscript(segment.text, language, postProcessor, segment.language)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -208,9 +208,14 @@ class VoiceInputController(
         }
     }
 
-    private suspend fun finishTranscript(raw: String, language: String, postProcessor: VoicePostProcessor) {
+    private suspend fun finishTranscript(
+        raw: String,
+        language: String,
+        postProcessor: VoicePostProcessor,
+        asrLanguage: String? = null
+    ) {
         val transcript = VoiceTranscriptionNormalizer.normalize(raw)
-        val text = postProcessor.process(transcript)
+        val text = postProcessor.process(transcript, asrLanguage)
         currentCoroutineContext().ensureActive()
         commit(text, service.getCodePointBeforeVoiceInsertion(), language)
     }

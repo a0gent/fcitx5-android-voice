@@ -3,107 +3,49 @@
  */
 package org.fcitx.fcitx5.android.input.voice
 
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import app.localmodel.kit.LocalModelKit
+import app.localmodel.kit.download.DownloadState
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.utils.appContext
-import java.io.File
-import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.MessageDigest
-import java.util.concurrent.atomic.AtomicReference
 
+/**
+ * Voice-settings facade over local-model-kit's [app.localmodel.kit.download.SharedModelDownloader].
+ * The kit owns resumable `.part` files, the hf-mirror.com fallback, SHA-256 checks, the
+ * cross-process lock and the storage root, so the IME and Flash Translate share one copy.
+ */
 internal object LocalVoiceModelDownloader {
-    private val inProgress = AtomicReference<DownloadableVoiceModel?>()
+    fun isUpdating(model: DownloadableVoiceModel) = LocalModelKit.downloader().isDownloading(model.id)
 
-    fun isUpdating(model: DownloadableVoiceModel) = inProgress.get() == model
-
-    suspend fun download(model: DownloadableVoiceModel, onProgress: suspend (downloaded: Long, total: Long) -> Unit) {
-        check(inProgress.compareAndSet(null, model)) { "A voice model download is already active" }
+    suspend fun download(
+        model: DownloadableVoiceModel,
+        onProgress: suspend (downloaded: Long, total: Long) -> Unit
+    ) = coroutineScope {
+        val downloader = LocalModelKit.downloader()
+        check(!downloader.isDownloading(model.id)) { "A voice model download is already active" }
         try {
             if (model is LocalVoiceModelOption) ModelKeepAliveService.suspendForModelUpdate(appContext, model)
-            val directory = model.directory()
-            val download = model.download
-            var completed = 0L
-            download.files.forEach { item ->
-                currentCoroutineContext().ensureActive()
-                val target = directory.resolve(item.name)
-                if (!target.isFile || target.length() != item.size) {
-                    val pending = item.pending(directory)
-                    pending.parentFile?.mkdirs()
-                    if (!pending.exists() && target.isFile && target.length() < item.size) {
-                        check(target.renameTo(pending)) { "Could not resume ${item.name}" }
-                    }
-                    if (pending.length() > item.size) pending.delete()
-                    if (pending.length() < item.size) {
-                        fetch("${download.baseUrl}/${item.name}", pending, item.size) { bytes ->
-                            onProgress(completed + bytes, download.size)
-                        }
-                    }
-                    check(pending.length() == item.size) { "Incomplete model file ${item.name}" }
-                    if (sha256(pending) != item.sha256) {
-                        pending.delete()
-                        error("SHA-256 mismatch for ${item.name}")
-                    }
-                    check(pending.renameTo(target)) { "Could not install ${item.name}" }
-                }
-                completed += item.size
-                onProgress(completed, download.size)
+            val watcher = launch {
+                downloader.progress
+                    .mapNotNull { it[model.id] }
+                    .distinctUntilChanged()
+                    .collect { onProgress(it.downloadedBytes, it.totalBytes) }
             }
+            try {
+                downloader.download(model.id)
+            } finally {
+                watcher.cancel()
+            }
+            // The kit reports failures through its progress flow instead of throwing.
+            val result = downloader.progressOf(model.id)
+            check(model.isReady() && result?.state != DownloadState.ERROR) {
+                result?.message?.takeIf { it.isNotBlank() } ?: "Model download incomplete"
+            }
+            onProgress(model.catalogModel.totalBytes, model.catalogModel.totalBytes)
         } finally {
-            inProgress.set(null)
             if (model == VoiceInputPreferences.selectedAsr()) ModelKeepAliveService.updateSelection(appContext)
         }
-    }
-
-    private suspend fun fetch(url: String, pending: File, size: Long, onBytes: suspend (Long) -> Unit) {
-        val existing = pending.length()
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 30_000
-            readTimeout = 30_000
-            instanceFollowRedirects = true
-            setRequestProperty("Accept-Encoding", "identity")
-            if (existing > 0) setRequestProperty("Range", "bytes=$existing-")
-        }
-        try {
-            val status = connection.responseCode
-            val resume = status == HttpURLConnection.HTTP_PARTIAL
-            check(status == HttpURLConnection.HTTP_OK || resume) { "Model download HTTP $status" }
-            if (resume) {
-                val expected = "bytes $existing-${size - 1}/$size"
-                check(connection.getHeaderField("Content-Range") == expected) { "Unexpected model download range" }
-            }
-            var downloaded = if (resume) existing else 0L
-            connection.inputStream.use { input ->
-                FileOutputStream(pending, resume).buffered().use { output ->
-                    val buffer = ByteArray(1024 * 1024)
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        downloaded += count
-                        check(downloaded <= size) { "Model download exceeds the expected size" }
-                        output.write(buffer, 0, count)
-                        onBytes(downloaded)
-                    }
-                }
-            }
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    private suspend fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(1024 * 1024)
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val count = input.read(buffer)
-                if (count < 0) break
-                digest.update(buffer, 0, count)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 }

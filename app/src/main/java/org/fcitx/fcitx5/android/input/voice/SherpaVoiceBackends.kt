@@ -116,17 +116,23 @@ internal object SenseVoiceSmallVoiceBackend : LocalVoiceBackend.Segmented {
 }
 
 private fun SherpaRecognizerCache.Lease<OfflineRecognizer>.asSegmentRecognizer() = object : SegmentRecognizer {
-    override fun transcribe(audio: File): String {
+    override fun transcribe(audio: File): RecognizedSegment {
         val wave = WaveReader.readWave(audio.absolutePath)
-        val stream = recognizer.createStream()
-        return try {
-            stream.acceptWaveform(wave.samples, wave.sampleRate)
-            recognizer.decode(stream)
-            recognizer.getResult(stream).text
-        } finally {
-            stream.release()
-        }
+        return recognizer.recognize(wave.samples, wave.sampleRate)
     }
 
     override fun close() = this@asSegmentRecognizer.close()
+}
+
+/** Decodes one utterance and keeps SenseVoice's language label for the translation prompt. */
+internal fun OfflineRecognizer.recognize(samples: FloatArray, sampleRate: Int): RecognizedSegment {
+    val stream = createStream()
+    return try {
+        stream.acceptWaveform(samples, sampleRate)
+        decode(stream)
+        val result = getResult(stream)
+        RecognizedSegment(result.text, senseVoiceLanguage(result.lang))
+    } finally {
+        stream.release()
+    }
 }
