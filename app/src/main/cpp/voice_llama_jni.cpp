@@ -5,6 +5,7 @@
 #include <llama.h>
 
 #include <algorithm>
+#include <chrono>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -14,6 +15,7 @@
 namespace {
 constexpr int contextSize = 2048;
 constexpr int maxOutputTokens = 512;
+constexpr auto streamThrottleInterval = std::chrono::milliseconds(50);
 
 void throwIllegalState(JNIEnv* env, const char* message) {
     if (env->ExceptionCheck()) return;
@@ -64,8 +66,45 @@ void appendPiece(const llama_vocab* vocab, llama_token token, std::string& outpu
     output.append(piece.data(), count);
 }
 
+size_t utf8ValidEnd(const std::string& text) {
+    if (text.empty()) return 0;
+    const size_t size = text.size();
+    const auto last = static_cast<unsigned char>(text.back());
+    if ((last & 0x80) == 0) return size;
+    if ((last & 0xC0) == 0xC0) return size - 1;
+    const size_t minStart = size > 4 ? size - 4 : 0;
+    for (size_t i = size - 1; i > minStart;) {
+        --i;
+        const auto b = static_cast<unsigned char>(text[i]);
+        if ((b & 0xC0) == 0x80) continue;
+        size_t expected = 0;
+        if ((b & 0xE0) == 0xC0) expected = 2;
+        else if ((b & 0xF0) == 0xE0) expected = 3;
+        else if ((b & 0xF8) == 0xF0) expected = 4;
+        else return size;
+        return (size - i < expected) ? i : size;
+    }
+    return size;
+}
+
+void emitChunk(JNIEnv* env, jobject streamCallback, jmethodID onChunk,
+               const std::string& output, size_t& emittedBytes, bool force) {
+    if (!streamCallback || !onChunk) return;
+    const size_t validEnd = force ? output.size() : utf8ValidEnd(output);
+    if (validEnd <= emittedBytes) return;
+    const size_t count = validEnd - emittedBytes;
+    auto chunk = env->NewByteArray(static_cast<jsize>(count));
+    if (!chunk) return;
+    env->SetByteArrayRegion(chunk, 0, static_cast<jsize>(count),
+                            reinterpret_cast<const jbyte*>(output.data() + emittedBytes));
+    env->CallVoidMethod(streamCallback, onChunk, chunk);
+    env->DeleteLocalRef(chunk);
+    emittedBytes = validEnd;
+}
+
 std::string translate(llama_model* model, const std::string& prefix, const std::string& transcript,
-                      const std::string& suffix, JNIEnv* env, jobject cancellation, jmethodID isActive) {
+                      const std::string& suffix, JNIEnv* env, jobject cancellation, jmethodID isActive,
+                      jobject streamCallback = nullptr, jmethodID onChunk = nullptr) {
     if (!env->CallBooleanMethod(cancellation, isActive) || env->ExceptionCheck()) return {};
     const auto* vocab = llama_model_get_vocab(model);
     std::vector<llama_token> tokens;
@@ -94,14 +133,64 @@ std::string translate(llama_model* model, const std::string& prefix, const std::
     if (!env->CallBooleanMethod(cancellation, isActive) || env->ExceptionCheck()) return {};
     decode(context.get(), batch.get(), tokens.data(), tokens.size(), 0);
     std::string output;
+    size_t emittedBytes = 0;
+    auto lastEmit = std::chrono::steady_clock::now() - streamThrottleInterval;
     for (int i = 0; i < maxOutputTokens; ++i) {
         if (!env->CallBooleanMethod(cancellation, isActive) || env->ExceptionCheck()) return {};
         auto token = llama_sampler_sample(sampler.get(), context.get(), -1);
-        if (llama_vocab_is_eog(vocab, token)) return output;
+        if (llama_vocab_is_eog(vocab, token)) {
+            emitChunk(env, streamCallback, onChunk, output, emittedBytes, true);
+            if (env->ExceptionCheck()) return {};
+            return output;
+        }
         appendPiece(vocab, token, output);
+        if (streamCallback && onChunk) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now - lastEmit >= streamThrottleInterval) {
+                const size_t before = emittedBytes;
+                emitChunk(env, streamCallback, onChunk, output, emittedBytes, false);
+                if (env->ExceptionCheck()) return {};
+                if (emittedBytes > before) lastEmit = now;
+            }
+        }
         if (i + 1 < maxOutputTokens) decode(context.get(), batch.get(), &token, 1, tokens.size() + i);
     }
     throw std::runtime_error("Translation exceeded the output token limit");
+}
+jbyteArray runTranslateJni(JNIEnv* env, jlong handle, jbyteArray prefix, jbyteArray transcript,
+                           jbyteArray suffix, jobject cancellation, jobject streamCallback) {
+    try {
+        auto cancelType = env->GetObjectClass(cancellation);
+        if (!cancelType) return nullptr;
+        auto isActive = env->GetMethodID(cancelType, "isActive", "()Z");
+        env->DeleteLocalRef(cancelType);
+        if (!isActive) return nullptr;
+
+        jmethodID onChunk = nullptr;
+        if (streamCallback) {
+            auto callbackType = env->GetObjectClass(streamCallback);
+            if (!callbackType) return nullptr;
+            onChunk = env->GetMethodID(callbackType, "onChunk", "([B)V");
+            env->DeleteLocalRef(callbackType);
+            if (!onChunk) return nullptr;
+        }
+
+        const auto prefixText = fromBytes(env, prefix);
+        const auto sourceText = fromBytes(env, transcript);
+        const auto suffixText = fromBytes(env, suffix);
+        if (env->ExceptionCheck()) return nullptr;
+        auto output = translate(reinterpret_cast<llama_model*>(handle), prefixText, sourceText, suffixText,
+                                env, cancellation, isActive, streamCallback, onChunk);
+        if (env->ExceptionCheck()) return nullptr;
+        auto result = env->NewByteArray(output.size());
+        if (result) {
+            env->SetByteArrayRegion(result, 0, output.size(), reinterpret_cast<const jbyte*>(output.data()));
+        }
+        return result;
+    } catch (const std::exception& error) {
+        throwIllegalState(env, error.what());
+        return nullptr;
+    }
 }
 }
 
@@ -131,28 +220,14 @@ extern "C" JNIEXPORT jbyteArray JNICALL
 Java_org_fcitx_fcitx5_android_input_voice_LocalLlamaEngine_translateNative(
         JNIEnv* env, jobject, jlong handle, jbyteArray prefix, jbyteArray transcript, jbyteArray suffix,
         jobject cancellation) {
-    try {
-        auto type = env->GetObjectClass(cancellation);
-        if (!type) return nullptr;
-        auto isActive = env->GetMethodID(type, "isActive", "()Z");
-        env->DeleteLocalRef(type);
-        if (!isActive) return nullptr;
-        const auto prefixText = fromBytes(env, prefix);
-        const auto sourceText = fromBytes(env, transcript);
-        const auto suffixText = fromBytes(env, suffix);
-        if (env->ExceptionCheck()) return nullptr;
-        auto output = translate(reinterpret_cast<llama_model*>(handle), prefixText, sourceText, suffixText,
-                                env, cancellation, isActive);
-        if (env->ExceptionCheck()) return nullptr;
-        auto result = env->NewByteArray(output.size());
-        if (result) {
-            env->SetByteArrayRegion(result, 0, output.size(), reinterpret_cast<const jbyte*>(output.data()));
-        }
-        return result;
-    } catch (const std::exception& error) {
-        throwIllegalState(env, error.what());
-        return nullptr;
-    }
+    return runTranslateJni(env, handle, prefix, transcript, suffix, cancellation, nullptr);
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_org_fcitx_fcitx5_android_input_voice_LocalLlamaEngine_translateStreamingNative(
+        JNIEnv* env, jobject, jlong handle, jbyteArray prefix, jbyteArray transcript, jbyteArray suffix,
+        jobject cancellation, jobject streamCallback) {
+    return runTranslateJni(env, handle, prefix, transcript, suffix, cancellation, streamCallback);
 }
 
 extern "C" JNIEXPORT void JNICALL

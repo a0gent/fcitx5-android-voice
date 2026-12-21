@@ -23,7 +23,11 @@ internal class VoicePostProcessor(
      * language label (SenseVoice `<|zh|>` etc.); together with script detection it becomes
      * the explicit source language of the translation prompt.
      */
-    suspend fun process(transcript: String, asrLanguage: String? = null): String {
+    suspend fun process(
+        transcript: String,
+        asrLanguage: String? = null,
+        onPartial: ((String) -> Unit)? = null
+    ): String {
         if (model == null || transcript.isBlank() || failed) return transcript
         val source = resolveTranscriptLanguage(asrLanguage, transcript)
         val prompt = model.prompt(language, source) ?: return transcript
@@ -32,7 +36,7 @@ internal class VoicePostProcessor(
             withContext(Dispatchers.IO) {
                 val context = currentCoroutineContext()
                 val engine = translator ?: LocalLlamaEngine.open(model).also { translator = it }
-                engine.translate(transcript, prompt) { context.isActive }
+                engine.translate(transcript, prompt, onPartial) { context.isActive }
                     .also { check(it.isNotBlank()) { "The translation model returned no text" } }
             }
         } catch (cancelled: CancellationException) {

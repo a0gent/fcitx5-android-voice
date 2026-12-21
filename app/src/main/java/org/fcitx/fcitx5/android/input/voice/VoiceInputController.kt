@@ -25,6 +25,7 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import timber.log.Timber
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 class VoiceInputController(
     private val service: FcitxInputMethodService,
@@ -89,7 +90,7 @@ class VoiceInputController(
                     val directory = service.cacheDir.resolve("voice-input/session-$currentGeneration")
                     val recording = recorder.start(directory, VoiceInputPreferences.segmentSilenceMs())
                     val worker = startWorker(currentGeneration, installedPostModel, language) { postProcessor ->
-                        recognizeSegments(model, backend, recording, language, postProcessor)
+                        recognizeSegments(model, backend, recording, currentGeneration, language, postProcessor)
                     }
                     ActiveSession(currentGeneration, recording, worker, directory)
                 }
@@ -171,7 +172,7 @@ class VoiceInputController(
         }.flowOn(Dispatchers.IO).collect { result ->
             if (currentGeneration != generation) return@collect
             if (result.endpoint) {
-                finishTranscript(result.text, language, postProcessor)
+                finishTranscript(result.text, currentGeneration, language, postProcessor)
             } else {
                 preview(result.text, service.getCodePointBeforeVoiceInsertion(), language)
             }
@@ -182,6 +183,7 @@ class VoiceInputController(
         model: LocalVoiceModelOption,
         backend: LocalVoiceBackend.Segmented,
         recording: WavRecorder.Session<File>,
+        currentGeneration: Long,
         language: String,
         postProcessor: VoicePostProcessor
     ) {
@@ -193,7 +195,7 @@ class VoiceInputController(
             for (audio in recording.chunks) {
                 try {
                     val segment = withContext(Dispatchers.IO) { checkNotNull(local).transcribe(audio) }
-                    finishTranscript(segment.text, language, postProcessor, segment.language)
+                    finishTranscript(segment.text, currentGeneration, language, postProcessor, segment.language)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -210,14 +212,30 @@ class VoiceInputController(
 
     private suspend fun finishTranscript(
         raw: String,
+        currentGeneration: Long,
         language: String,
         postProcessor: VoicePostProcessor,
         asrLanguage: String? = null
     ) {
         val transcript = VoiceTranscriptionNormalizer.normalize(raw)
-        val text = postProcessor.process(transcript, asrLanguage)
+        val previous = service.getCodePointBeforeVoiceInsertion()
+        val finished = AtomicBoolean(false)
+        var previewJob: Job? = null
+        val text = try {
+            postProcessor.process(transcript, asrLanguage) { partial ->
+                if (finished.get()) return@process
+                previewJob?.cancel()
+                previewJob = scope.launch(Dispatchers.Main.immediate) {
+                    if (finished.get() || currentGeneration != generation) return@launch
+                    preview(partial, previous, language)
+                }
+            }
+        } finally {
+            finished.set(true)
+            previewJob?.cancel()
+        }
         currentCoroutineContext().ensureActive()
-        commit(text, service.getCodePointBeforeVoiceInsertion(), language)
+        commit(text, previous, language)
     }
 
     private fun commit(raw: String, previous: Int?, language: String): String {
