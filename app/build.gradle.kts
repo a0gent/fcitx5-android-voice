@@ -13,7 +13,7 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-val voiceVersionCode = 123
+val voiceVersionCode = 124
 
 android {
     namespace = "org.fcitx.fcitx5.android"
@@ -141,7 +141,7 @@ val downloadSherpaOnnx by tasks.registering {
 
 dependencies {
     implementation(files(sherpaAar).builtBy(downloadSherpaOnnx))
-    // app.localmodel:local-model-kit:0.1.0 from mavenLocal (shared /sdcard/LocalAIModels + engine host).
+    // app.localmodel:local-model-kit:0.1.2 from mavenLocal (shared /sdcard/LocalAIModels + engine host).
     implementation(libs.local.model.kit)
     ksp(project(":codegen"))
     implementation(project(":lib:fcitx5"))

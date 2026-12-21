@@ -4,12 +4,9 @@
 package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
 import android.Manifest
-import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import android.os.Bundle
-import android.text.format.Formatter
-import androidx.lifecycle.lifecycleScope
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
@@ -18,14 +15,8 @@ import app.localmodel.kit.LocalModelKit
 import app.localmodel.kit.storage.ModelStoragePermission
 import app.localmodel.kit.storage.StorageMode
 import app.localmodel.kit.ui.LocalModelSettingsActivity
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.input.voice.DownloadableVoiceModel
 import org.fcitx.fcitx5.android.input.voice.LocalVoiceBackend
-import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelDownloader
 import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelOption
 import org.fcitx.fcitx5.android.input.voice.ModelKeepAliveService
 import org.fcitx.fcitx5.android.input.voice.VoiceInputPreferences
@@ -77,9 +68,10 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
 
         val storage = Preference(context).apply {
             setTitle(R.string.voice_input_model_storage)
+            setSummary(R.string.voice_input_model_storage_private)
             isIconSpaceReserved = false
             setOnPreferenceClickListener {
-                if (LocalModelKit.store().mode == StorageMode.SHARED_SD) openModelManager() else requestSharedStorage()
+                requestSharedStorage()
                 true
             }
         }
@@ -103,10 +95,6 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
             summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
             isIconSpaceReserved = false
         }
-        val modelFiles = Preference(context).apply {
-            setTitle(R.string.voice_input_local_model_files)
-            isIconSpaceReserved = false
-        }
         val postModel = ListPreference(context).apply {
             key = VoiceInputPreferences.PostProcessingModel
             setTitle(R.string.voice_input_post_model)
@@ -122,10 +110,6 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
             }
             isIconSpaceReserved = false
         }
-        val postFiles = Preference(context).apply {
-            setTitle(R.string.voice_input_local_model_files)
-            isIconSpaceReserved = false
-        }
         val keepAlive = SwitchPreferenceCompat(context).apply {
             key = VoiceInputPreferences.KeepModelReady
             setTitle(R.string.voice_input_keep_model_ready)
@@ -133,35 +117,12 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
             isIconSpaceReserved = false
         }
         val silence = silencePreference()
-        listOf(engine, modelFiles, keepAlive, silence).forEach(asrStage::addPreference)
-        listOf(postModel, postFiles).forEach(postStage::addPreference)
-
-        var downloading: DownloadableVoiceModel? = null
-        var downloadPercent = 0L
-        var downloadFailure: Pair<DownloadableVoiceModel, String?>? = null
-
-        fun refreshModelFiles(files: Preference, model: DownloadableVoiceModel?) {
-            files.isVisible = model != null
-            if (model == null) return
-            files.isEnabled = downloading == null && !LocalVoiceModelDownloader.isUpdating(model)
-            files.summary = when {
-                downloading == model -> context.getString(R.string.voice_input_model_downloading, downloadPercent)
-                downloadFailure?.first == model ->
-                    context.getString(R.string.voice_input_model_download_failed, downloadFailure?.second)
-                else -> localModelSummary(context, model)
-            }
-        }
+        listOf(engine, keepAlive, silence).forEach(asrStage::addPreference)
+        postStage.addPreference(postModel)
 
         fun refresh() {
-            val store = LocalModelKit.store()
-            storage.summary = if (store.mode == StorageMode.SHARED_SD) {
-                context.getString(R.string.voice_input_model_storage_shared, store.root.path)
-            } else {
-                context.getString(R.string.voice_input_model_storage_private, store.sharedRoot.path)
-            }
-            val (localModel, translator) = VoiceInputPreferences.selectedModels()
-            refreshModelFiles(modelFiles, localModel)
-            refreshModelFiles(postFiles, translator)
+            storage.isVisible = LocalModelKit.store().mode != StorageMode.SHARED_SD
+            val localModel = VoiceInputPreferences.selectedAsr()
             keepAlive.isChecked = VoiceInputPreferences.keepModelReady()
             keepAlive.isEnabled = keepAlive.isChecked || VoiceInputPreferences.isModelReady(localModel)
             keepAlive.setSummary(
@@ -171,46 +132,6 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
             silence.isVisible = localModel.backend is LocalVoiceBackend.Segmented
         }
 
-        fun download(model: DownloadableVoiceModel) {
-            if (model.isReady() || downloading != null || LocalVoiceModelDownloader.isUpdating(model)) return
-            downloading = model
-            downloadPercent = 0
-            downloadFailure = null
-            refresh()
-            viewLifecycleOwner.lifecycleScope.launch {
-                try {
-                    withContext(Dispatchers.IO) {
-                        var previousPercent = -1L
-                        LocalVoiceModelDownloader.download(model) { downloaded, total ->
-                            val percent = downloaded * 100 / total
-                            if (percent != previousPercent) {
-                                previousPercent = percent
-                                withContext(Dispatchers.Main) {
-                                    downloadPercent = percent
-                                    refresh()
-                                }
-                            }
-                        }
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    downloadFailure = model to failure.message
-                } finally {
-                    downloading = null
-                    refresh()
-                }
-            }
-        }
-
-        modelFiles.setOnPreferenceClickListener {
-            download(VoiceInputPreferences.selectedAsr())
-            true
-        }
-        postFiles.setOnPreferenceClickListener {
-            VoiceInputPreferences.selectedPostProcessor()?.let(::download)
-            true
-        }
         keepAlive.setOnPreferenceChangeListener { _, value ->
             if (value == true) {
                 VoiceInputPreferences.setKeepModelReady(true)
@@ -263,11 +184,4 @@ class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
         }
         isIconSpaceReserved = false
     }
-
-    private fun localModelSummary(context: Context, model: DownloadableVoiceModel): String =
-        if (model.isReady()) context.getString(R.string.voice_input_model_ready)
-        else context.getString(
-            R.string.voice_input_model_download_size,
-            Formatter.formatFileSize(context, model.catalogModel.totalBytes)
-        )
 }

@@ -211,14 +211,9 @@
     <string name="voice_input_post_model_plamo" translatable="false">plamo-3-translate-0.8b (Q4_K_M)</string>
     <string name="voice_input_post_model_hy_q4" translatable="false">Hy-MT3-1.8B (Q4_K_M)</string>
     <string name="voice_input_post_model_index" translatable="false">Index-Translate-2B (Q4_K_M)</string>
-    <string name="voice_input_local_model_files">Local model files</string>
     <string name="voice_input_missing_local_model">Download the selected voice model in Fcitx5 Voice settings: %1$s</string>
     <string name="voice_input_model_sense_voice">SenseVoiceSmall (int8, sherpa-onnx)</string>
     <string name="voice_input_model_zipformer">Streaming Zipformer zh-en (sherpa-onnx)</string>
-    <string name="voice_input_model_download_size">Tap to download %1$s (Wi-Fi recommended)</string>
-    <string name="voice_input_model_downloading">Downloading local model… %1$d%%</string>
-    <string name="voice_input_model_ready">Installed and ready</string>
-    <string name="voice_input_model_download_failed">Download failed: %1$s (tap to resume)</string>
     <string name="voice_input_segment_silence">Auto-split silence interval</string>
     <string name="voice_input_segment_silence_ms">%1$d ms</string>
     <string name="voice_input_segment_silence_summary">Split after %1$d ms of silence.</string>
@@ -236,11 +231,10 @@
     <string name="voice_input_model_keeping_ready">Prioritizing the voice process to help retain the local model in memory</string>
     <string name="voice_input_release_model">Release model</string>
     <string name="voice_input_shared_models">Shared local models</string>
-    <string name="voice_input_model_storage">Model storage</string>
-    <string name="voice_input_model_storage_shared">Shared SD card: %1$s (shared with Flash Translate)</string>
-    <string name="voice_input_model_storage_private">App-private folder. Tap to allow All files access and share models in %1$s</string>
-    <string name="voice_input_model_manager">Manage local models</string>
-    <string name="voice_input_model_manager_summary">Download, delete and check the shared models and engine host</string>
+    <string name="voice_input_model_storage">Shared storage permission</string>
+    <string name="voice_input_model_storage_private">Tap to allow All files access to share local models across apps</string>
+    <string name="voice_input_model_manager">Manage models</string>
+    <string name="voice_input_model_manager_summary">Download or delete local models</string>
     <string name="space_behavior_none">None</string>
     <string name="space_behavior_enumerate">Enumerate input methods</string>
     <string name="space_behavior_activate">Toggle input method activate state</string>
