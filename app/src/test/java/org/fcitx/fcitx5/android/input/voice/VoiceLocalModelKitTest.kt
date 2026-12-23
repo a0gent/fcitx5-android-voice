@@ -24,7 +24,6 @@ class VoiceLocalModelKitTest {
         // The shared catalog also supplies directory names for the private files/models fallback.
         val legacyDirs = mapOf(
             LocalVoiceModelOption.SenseVoiceSmall to "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
-            LocalVoiceModelOption.Zipformer to "sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20",
             VoicePostProcessingModel.Plamo to "plamo-3-translate-0.8b-q4-k-m",
             VoicePostProcessingModel.HyMtQ4 to "hy-mt3-1.8b-q4-k-m",
             VoicePostProcessingModel.IndexTranslate to "index-translate-2b-q4-k-m"
@@ -69,7 +68,6 @@ class VoiceLocalModelKitTest {
 
     @Test
     fun engineHostRejectsModelsItDoesNotHost() {
-        assertFalse(VoiceLocalEngineProvider.prewarm("zipformer-zh-en"))
         assertFalse(VoiceLocalEngineProvider.prewarm("unknown"))
         val error = runCatching {
             VoiceLocalEngineProvider.translateText("hy-mt3-1.8b-q4-k-m", "你好", "zh", "en", "", "")

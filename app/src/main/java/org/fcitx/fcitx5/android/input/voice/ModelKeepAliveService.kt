@@ -10,8 +10,12 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,26 +43,18 @@ class ModelKeepAliveService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (VoiceInputPreferences.readyLocalModel() == null || !VoiceInputPreferences.keepModelReady()) {
+        if (!VoiceInputPreferences.keepModelReady()) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        ensureChannel()
-        val releaseIntent = Intent(this, ModelKeepAliveService::class.java).apply {
-            action = ACTION_RELEASE
+        try {
+            checkNotNull(VoiceInputPreferences.readyLocalModel())
+            promoteToForeground()
+        } catch (failure: RuntimeException) {
+            startFailed(this, failure)
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
-        val releasePending = PendingIntent.getService(
-            this, 0, releaseIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_baseline_keyboard_voice_24)
-            .setContentTitle(getString(R.string.voice_input_keep_model_ready))
-            .setContentText(getString(R.string.voice_input_model_keeping_ready))
-            .setOngoing(true)
-            .addAction(0, getString(R.string.voice_input_release_model), releasePending)
-            .build()
-        startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         prewarmJob?.cancel()
         prewarmJob = scope.launch {
             try {
@@ -76,8 +72,7 @@ class ModelKeepAliveService : Service() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                Timber.e(failure, "ModelKeepAliveService prewarm failed")
-                if (stopSelfResult(startId)) disableRetention()
+                if (stopSelfResult(startId)) startFailed(this@ModelKeepAliveService, failure)
             }
         }
         return START_STICKY
@@ -88,7 +83,27 @@ class ModelKeepAliveService : Service() {
         super.onDestroy()
     }
 
+    private fun promoteToForeground() {
+        ensureChannel()
+        val releaseIntent = Intent(this, ModelKeepAliveService::class.java).apply {
+            action = ACTION_RELEASE
+        }
+        val releasePending = PendingIntent.getService(
+            this, 0, releaseIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_baseline_keyboard_voice_24)
+            .setContentTitle(getString(R.string.voice_input_keep_model_ready))
+            .setContentText(getString(R.string.voice_input_model_keeping_ready))
+            .setOngoing(true)
+            .addAction(0, getString(R.string.voice_input_release_model), releasePending)
+            .build()
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, foregroundType(Build.VERSION.SDK_INT))
+    }
+
     private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = getSystemService(NotificationManager::class.java) ?: return
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return
         val channel = NotificationChannel(
@@ -112,15 +127,33 @@ class ModelKeepAliveService : Service() {
         internal fun isKeepingReady(model: LocalVoiceModelOption) =
             VoiceInputPreferences.keepModelReady() && model == VoiceInputPreferences.readyLocalModel()
 
+        internal fun foregroundType(sdk: Int) =
+            if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+
         fun start(context: Context) {
-            if (!VoiceInputPreferences.keepModelReady() || VoiceInputPreferences.readyLocalModel() == null) return
-            runCatching { context.startForegroundService(Intent(context, ModelKeepAliveService::class.java)) }
-                .onFailure { Timber.w(it, "Cannot start model keep-ready service") }
+            if (!VoiceInputPreferences.keepModelReady()) return
+            try {
+                checkNotNull(VoiceInputPreferences.readyLocalModel())
+                // ContextCompat delegates to startService before Android O.
+                val intent = Intent(context, ModelKeepAliveService::class.java)
+                checkNotNull(ContextCompat.startForegroundService(context, intent))
+            } catch (failure: RuntimeException) {
+                startFailed(context, failure)
+            }
+        }
+
+        private fun startFailed(context: Context, failure: Exception) {
+            Timber.w(failure, "Cannot keep speech model ready")
+            disableRetention()
+            val app = context.applicationContext
+            ContextCompat.getMainExecutor(app).execute {
+                Toast.makeText(app, R.string.voice_keep_ready_failed, Toast.LENGTH_SHORT).show()
+            }
         }
 
         fun stop(context: Context) {
             disableRetention()
-            stopService(context)
+            context.stopService(Intent(context, ModelKeepAliveService::class.java))
         }
 
         private fun disableRetention() {
@@ -128,19 +161,6 @@ class ModelKeepAliveService : Service() {
             executor.execute {
                 if (!VoiceInputPreferences.keepModelReady()) releaseUnusedModels(null)
             }
-        }
-
-        internal fun updateSelection(context: Context) {
-            executor.execute { releaseUnusedModels(VoiceInputPreferences.readyLocalModel()) }
-            if (VoiceInputPreferences.keepModelReady() && VoiceInputPreferences.readyLocalModel() != null) {
-                start(context)
-            } else {
-                stopService(context)
-            }
-        }
-
-        private fun stopService(context: Context) {
-            context.stopService(Intent(context, ModelKeepAliveService::class.java))
         }
 
         internal fun <T> openForModel(model: LocalVoiceModelOption, open: () -> T): T =
@@ -178,26 +198,20 @@ class ModelKeepAliveService : Service() {
             executor.execute { releaseUnusedModels(null) }
         }
 
-        internal suspend fun suspendForModelUpdate(context: Context, model: LocalVoiceModelOption) {
-            if (model == VoiceInputPreferences.selectedAsr()) updateSelection(context)
+        // Dictation closes its recognizer and post-processor before releasing recognitionSession.
+        // Keep peer engines excluded until the files have also been removed.
+        internal suspend fun <T> withoutModelEngines(model: DownloadableVoiceModel, block: () -> T): T =
             recognitionSession.withLock {
-                synchronized(modelLock) {
-                    SherpaRecognizerCaches.release(model)
+                when (model) {
+                    is LocalVoiceModelOption -> synchronized(modelLock) {
+                        VoiceLocalEngineProvider.releaseForDeletion(model, block)
+                    }
+                    else -> VoiceLocalEngineProvider.releaseForDeletion(model, block)
                 }
             }
-        }
 
         private fun prewarmModel(model: LocalVoiceModelOption) {
-            when (model) {
-                LocalVoiceModelOption.SenseVoiceSmall -> SherpaRecognizerCaches.offline.prewarm(
-                    model,
-                    SenseVoiceSmallVoiceBackend::createRecognizer
-                )
-                LocalVoiceModelOption.Zipformer -> SherpaRecognizerCaches.online.prewarm(
-                    model,
-                    ZipformerVoiceBackend::createRecognizer
-                )
-            }
+            SherpaRecognizerCaches.offline.prewarm(model, SenseVoiceSmallVoiceBackend::createRecognizer)
         }
     }
 }

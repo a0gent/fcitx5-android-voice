@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translucent accent card for voice settings; works on both light and dark preference backgrounds. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="@color/qy_accent_veil_strong">
+    <item>
+        <shape>
+            <solid android:color="@color/qy_accent_veil" />
+            <corners android:radius="20dp" />
+        </shape>
+    </item>
+</ripple>

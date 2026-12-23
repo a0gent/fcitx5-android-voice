@@ -4,6 +4,8 @@
 package org.fcitx.fcitx5.android.input.voice
 
 import android.content.SharedPreferences
+import kotlinx.coroutines.runBlocking
+import org.fcitx.fcitx5.android.input.keyboard.SpaceLongPressBehavior
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.lang.reflect.Proxy
@@ -11,72 +13,71 @@ import java.lang.reflect.Proxy
 class VoiceEngineTest {
     private val asrKey = VoiceInputPreferences.AsrModel
     private val postKey = VoiceInputPreferences.PostProcessingModel
-    private val zipformer = LocalVoiceModelOption.Zipformer
-    private val translation = VoicePostProcessingModel.HyMtQ4
-    private val defaultModels = VoiceInputPreferences.Models()
 
     @Test
-    fun `ASR picker starts with SenseVoice and offers only the two local engines`() {
-        assertEquals(
-            listOf("sense-voice-small-int8", "zipformer-zh-en"),
-            LocalVoiceModelOption.entries.map { it.id }
-        )
-        assertEquals(defaultModels, select(mutableMapOf()))
-    }
-
-    @Test
-    fun `supported selections survive an upgrade`() {
-        val values = mutableMapOf<String, Any>(asrKey to zipformer.id, postKey to translation.id)
-        assertEquals(VoiceInputPreferences.Models(zipformer, translation), select(values))
-        assertEquals(zipformer.id, values[asrKey])
-        assertEquals(translation.id, values[postKey])
-    }
-
-    @Test
-    fun `removed ASR ids reset the saved combination`() {
-        for (removed in listOf("fun-asr-nano-2512", "zhipu", "openai", "qwen-mnn", "unknown")) {
-            val values = mutableMapOf<String, Any>(asrKey to removed, postKey to translation.id)
-            assertDefaultsPersist(values)
+    fun dictationRequiresTheVoiceShortcutMicrophoneAndAsrOnly() {
+        for (space in SpaceLongPressBehavior.entries) {
+            for (microphone in listOf(false, true)) {
+                for (asr in listOf(false, true)) {
+                    assertEquals(
+                        microphone && asr && space == SpaceLongPressBehavior.VoiceInput,
+                        VoiceInputPreferences.isReadyForDictation(microphone, asr, space)
+                    )
+                }
+            }
         }
     }
 
     @Test
-    fun `removed translation resets the saved combination`() {
-        val values = mutableMapOf<String, Any>(asrKey to zipformer.id, postKey to "hy-mt3-1.8b-i1-iq3-xs")
-        assertDefaultsPersist(values)
+    fun freshInstallSelectsSenseVoiceAndHyMt() {
+        assertEquals(listOf("sense-voice-small-int8"), LocalVoiceModelOption.entries.map { it.id })
+        assertEquals("hy-mt3-1.8b-q4-k-m", VoicePostProcessingModel.entries.first().id)
+        val values = mutableMapOf<String, Any>()
+        assertEquals(VoicePostProcessingModel.HyMtQ4, select(values).postProcessor)
+        assertEquals("sense-voice-small-int8", values[asrKey])
+        assertEquals("hy-mt3-1.8b-q4-k-m", values[postKey])
     }
 
     @Test
-    fun `legacy local and topology selections migrate to the current ASR key`() {
-        val legacyOptions = listOf(
-            mapOf("voice_input_local_model_option" to zipformer.id),
-            mapOf("voice_input_recognition_mode" to "asr-only", "voice_input_asr_engine" to zipformer.id),
-            mapOf("voice_input_recognition_mode" to "asr-correction", "voice_input_asr_engine" to zipformer.id)
-        )
-        for (old in legacyOptions) {
-            val values = mutableMapOf<String, Any>().apply { putAll(old) }
-            assertEquals(VoiceInputPreferences.Models(zipformer), select(values))
-            assertEquals(zipformer.id, values[asrKey])
+    fun obsoleteRecognizerNeverResetsTranslationOrOptOut() {
+        assertEquals("voice_input_post_processing_model", postKey)
+        for (asr in listOf("zipformer-zh-en", "unknown", "sense-voice-small-int8")) {
+            for (choice in VoicePostProcessingModel.entries + listOf(null)) {
+                val id = choice?.id ?: "none"
+                val values = mutableMapOf<String, Any>(asrKey to asr, postKey to id)
+                val migrated = select(values)
+                assertEquals(LocalVoiceModelOption.SenseVoiceSmall, migrated.asr)
+                assertEquals(choice, migrated.postProcessor)
+                assertEquals("sense-voice-small-int8", values[asrKey])
+                assertEquals(id, values[postKey])
+                assertEquals(migrated, select(values))
+            }
         }
     }
 
     @Test
-    fun `legacy remote selections migrate to the default combination`() {
-        assertDefaultsPersist(mutableMapOf(
-            "voice_input_prefer_local" to false,
-            "voice_input_local_model_option" to zipformer.id
-        ))
-        assertDefaultsPersist(mutableMapOf("voice_input_recognition_mode" to "audio-llm"))
-        assertDefaultsPersist(mutableMapOf(
-            "voice_input_recognition_mode" to "asr-only",
-            "voice_input_asr_engine" to "zhipu"
-        ))
+    fun missingAsrAndObsoleteTranslationMigrateIndependently() {
+        val legacy = mutableMapOf<String, Any>("voice_input_recognition_mode" to "asr-only",
+            "voice_input_asr_engine" to "removed", postKey to "none")
+        assertEquals(null, select(legacy).postProcessor)
+        assertEquals("sense-voice-small-int8", legacy[asrKey])
+        legacy[postKey] = "hy-mt3-1.8b-i1-iq3-xs"
+        assertEquals(VoicePostProcessingModel.HyMtQ4, select(legacy).postProcessor)
+        assertEquals("hy-mt3-1.8b-q4-k-m", legacy[postKey])
     }
 
-    private fun assertDefaultsPersist(values: MutableMap<String, Any>) {
-        assertEquals(defaultModels, select(values))
-        assertEquals(defaultModels.asr.id, values[asrKey])
-        assertEquals(VoicePostProcessingModel.None, values[postKey])
+    @Test
+    fun unavailableTranslationIsSilentAndDoesNotChangeTheSelection() {
+        val models = VoiceInputPreferences.Models()
+        val transcript = "今天天气怎么样？"
+        runBlocking {
+            VoicePostProcessor(models.readyTranslation { false }, "en", { error("unexpected failure") }).use {
+                assertEquals(transcript, it.process(transcript, "zh") { error("unexpected preview") })
+            }
+        }
+        assertEquals(VoicePostProcessingModel.HyMtQ4, models.readyTranslation { true })
+        val disabled = VoiceInputPreferences.Models(postProcessor = null)
+        assertEquals(null, disabled.readyTranslation { error("no files to check") })
     }
 
     private fun select(values: MutableMap<String, Any>): VoiceInputPreferences.Models {

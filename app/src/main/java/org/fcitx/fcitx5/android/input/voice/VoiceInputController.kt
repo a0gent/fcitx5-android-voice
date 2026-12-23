@@ -15,8 +15,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -33,9 +31,9 @@ class VoiceInputController(
 ) {
     private data class ActiveSession(
         val generation: Long,
-        val recording: WavRecorder.Session<*>,
+        val recording: WavRecorder.Session,
         val worker: Job,
-        val directory: File?
+        val directory: File
     )
 
     private val recorder = WavRecorder(scope)
@@ -65,39 +63,22 @@ class VoiceInputController(
             toast(R.string.voice_input_missing_permission)
             return
         }
-        val (model, postModel) = VoiceInputPreferences.selectedModels()
+        val models = VoiceInputPreferences.selectedModels()
+        val model = models.asr
         if (!VoiceInputPreferences.isModelReady(model)) {
             missingModelToast(R.string.voice_input_missing_local_model, model)
             return
         }
+        val installedPostModel = models.readyTranslation()
         val language = service.currentInputLanguage()
-        val installedPostModel = postModel?.takeIf(VoiceInputPreferences::isModelReady)
-        if (postModel != null && installedPostModel == null) {
-            missingModelToast(R.string.voice_input_missing_post_model, postModel)
-        }
         val currentGeneration = ++generation
         runCatching {
-            val backend = model.backend
-            val active = when (backend) {
-                is LocalVoiceBackend.Streaming -> {
-                    val recording = recorder.startStreaming()
-                    val worker = startWorker(currentGeneration, installedPostModel, language) { postProcessor ->
-                        recognizeStreaming(model, backend, recording, currentGeneration, language, postProcessor)
-                    }
-                    ActiveSession(currentGeneration, recording, worker, null)
-                }
-                is LocalVoiceBackend.Segmented -> {
-                    val directory = service.cacheDir.resolve("voice-input/session-$currentGeneration")
-                    val recording = recorder.start(directory, VoiceInputPreferences.segmentSilenceMs())
-                    val worker = startWorker(currentGeneration, installedPostModel, language) { postProcessor ->
-                        recognizeSegments(model, backend, recording, currentGeneration, language, postProcessor)
-                    }
-                    ActiveSession(currentGeneration, recording, worker, directory)
-                }
-            }
-            session = active
+            val directory = service.cacheDir.resolve("voice-input/session-$currentGeneration")
+            val recording = recorder.start(directory, VoiceInputPreferences.segmentSilenceMs())
+            val worker = startWorker(currentGeneration, model, recording, installedPostModel, language)
+            session = ActiveSession(currentGeneration, recording, worker, directory)
             voiceState = VoiceState.Recording
-            active.worker.start()
+            worker.start()
         }.onFailure(::showFailure)
     }
 
@@ -131,15 +112,19 @@ class VoiceInputController(
 
     private fun startWorker(
         currentGeneration: Long,
+        model: LocalVoiceModelOption,
+        recording: WavRecorder.Session,
         postModel: VoicePostProcessingModel?,
-        language: String,
-        recognize: suspend (VoicePostProcessor) -> Unit
+        language: String
     ) = scope.launch(start = CoroutineStart.LAZY) {
-        val postProcessor = VoicePostProcessor(postModel, language, ::showPostProcessingFailure)
+        val postProcessor = VoicePostProcessor(postModel, language) { failure ->
+            // A shared file may have disappeared since recording began.
+            if (postModel != null && VoiceInputPreferences.isModelReady(postModel)) showPostProcessingFailure(failure)
+        }
         try {
             ModelKeepAliveService.recognitionSession.withLock {
                 try {
-                    recognize(postProcessor)
+                    recognizeSegments(model, recording, currentGeneration, language, postProcessor)
                 } finally {
                     withContext(NonCancellable + Dispatchers.IO) { postProcessor.close() }
                 }
@@ -157,32 +142,9 @@ class VoiceInputController(
         }
     }
 
-    private suspend fun recognizeStreaming(
-        model: LocalVoiceModelOption,
-        backend: LocalVoiceBackend.Streaming,
-        recording: WavRecorder.Session<FloatArray>,
-        currentGeneration: Long,
-        language: String,
-        postProcessor: VoicePostProcessor
-    ) {
-        flow {
-            ModelKeepAliveService.openForModel(model, backend::open).use { recognizer ->
-                recognizer.recognize(recording.chunks) { emit(it) }
-            }
-        }.flowOn(Dispatchers.IO).collect { result ->
-            if (currentGeneration != generation) return@collect
-            if (result.endpoint) {
-                finishTranscript(result.text, currentGeneration, language, postProcessor)
-            } else {
-                preview(result.text, service.getCodePointBeforeVoiceInsertion(), language)
-            }
-        }
-    }
-
     private suspend fun recognizeSegments(
         model: LocalVoiceModelOption,
-        backend: LocalVoiceBackend.Segmented,
-        recording: WavRecorder.Session<File>,
+        recording: WavRecorder.Session,
         currentGeneration: Long,
         language: String,
         postProcessor: VoicePostProcessor
@@ -190,7 +152,7 @@ class VoiceInputController(
         var local: SegmentRecognizer? = null
         try {
             withContext(Dispatchers.IO) {
-                local = ModelKeepAliveService.openForModel(model, backend::open)
+                local = ModelKeepAliveService.openForModel(model, model.backend::open)
             }
             for (audio in recording.chunks) {
                 try {
@@ -215,7 +177,7 @@ class VoiceInputController(
         currentGeneration: Long,
         language: String,
         postProcessor: VoicePostProcessor,
-        asrLanguage: String? = null
+        asrLanguage: String?
     ) {
         val transcript = VoiceTranscriptionNormalizer.normalize(raw)
         val previous = service.getCodePointBeforeVoiceInsertion()
@@ -280,7 +242,7 @@ class VoiceInputController(
         active.recording.writer.join()
         active.worker.join()
         active.recording.chunks.cancel()
-        withContext(Dispatchers.IO) { active.directory?.deleteRecursively() }
+        withContext(Dispatchers.IO) { active.directory.deleteRecursively() }
     }
 
     private fun showPostProcessingFailure(error: Exception) {
@@ -294,11 +256,7 @@ class VoiceInputController(
 
     private fun showFailure(error: Throwable) {
         Timber.e(error, "Voice input failed")
-        Toast.makeText(
-            service,
-            service.getString(R.string.voice_input_failed, error.message ?: error.javaClass.simpleName),
-            Toast.LENGTH_LONG
-        ).show()
+        toast(R.string.voice_input_failed)
     }
 
     private fun toast(message: Int) {

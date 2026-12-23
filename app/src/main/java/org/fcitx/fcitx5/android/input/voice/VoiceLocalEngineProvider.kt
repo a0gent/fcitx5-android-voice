@@ -7,6 +7,7 @@ import android.os.ParcelFileDescriptor
 import app.localmodel.kit.engine.LocalEngineProvider
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import java.io.InputStream
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -25,7 +26,7 @@ internal object VoiceLocalEngineProvider : LocalEngineProvider {
     val supportedModelIds = setOf(senseVoice.id, plamo.id)
 
     /** Models a peer asked to keep warm via [prewarm] until [release]. */
-    private val hostPrewarmed: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val hostPrewarmed: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
 
     // llama.cpp contexts are single-threaded: one translation at a time.
     private val translateLock = Any()
@@ -42,16 +43,18 @@ internal object VoiceLocalEngineProvider : LocalEngineProvider {
     override fun prewarm(modelId: String): Boolean = runCatching {
         when (modelId) {
             senseVoice.id -> {
-                check(senseVoice.isReady()) { "SenseVoiceSmall is not installed" }
-                hostPrewarmed += modelId
                 ModelKeepAliveService.withModelLock(senseVoice) {
+                    check(senseVoice.isReady()) { "SenseVoiceSmall is not installed" }
+                    hostPrewarmed += modelId
                     SherpaRecognizerCaches.offline.prewarm(senseVoice, SenseVoiceSmallVoiceBackend::createRecognizer)
                 }
                 true
             }
             plamo.id -> {
-                hostPrewarmed += modelId
-                synchronized(translateLock) { openPlamoLocked() }
+                synchronized(translateLock) {
+                    hostPrewarmed += modelId
+                    openPlamoLocked()
+                }
                 true
             }
             else -> false
@@ -84,14 +87,13 @@ internal object VoiceLocalEngineProvider : LocalEngineProvider {
         val samples = ParcelFileDescriptor.AutoCloseInputStream(pcmFd).use(::readPcm16)
         require(modelId == senseVoice.id) { "Unsupported ASR model: $modelId" }
         require(sampleRate > 0) { "Invalid sample rate: $sampleRate" }
-        val lease = ModelKeepAliveService.withModelLock(senseVoice) {
+        return ModelKeepAliveService.withModelLock(senseVoice) {
             SherpaRecognizerCaches.offline.acquire(
                 senseVoice,
                 { ModelKeepAliveService.isKeepingReady(senseVoice) || senseVoice.id in hostPrewarmed },
                 SenseVoiceSmallVoiceBackend::createRecognizer
-            )
+            ).use { it.recognizer.transcribe(samples, sampleRate) }
         }
-        return lease.use { it.recognizer.transcribe(samples, sampleRate) }
     }
 
     override fun translateText(
@@ -113,6 +115,19 @@ internal object VoiceLocalEngineProvider : LocalEngineProvider {
                 if (plamo.id !in hostPrewarmed) closePlamoLocked()
             }
         }
+    }
+
+    internal fun <T> releaseForDeletion(model: DownloadableVoiceModel, block: () -> T): T {
+        if (model == plamo) return synchronized(translateLock) {
+            hostPrewarmed -= model.id
+            closePlamoLocked()
+            block()
+        }
+        if (model is LocalVoiceModelOption) {
+            hostPrewarmed -= model.id
+            SherpaRecognizerCaches.release(model)
+        }
+        return block()
     }
 
     fun onTrimMemory(level: Int) {

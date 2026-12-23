@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name_release">Fcitx5 Voice</string>
-    <string name="app_name_debug">Fcitx5 Voice (Debug)</string>
+    <string name="app_name_release">Qingyu IME</string>
+    <string name="app_name_debug">Qingyu IME (Debug)</string>
     <string name="save">Save</string>
     <string name="input_methods">Input Methods</string>
     <string name="add_input_method">Add Input Method</string>
@@ -29,7 +29,7 @@
     <string name="select_ime">Select Input Method</string>
     <string name="select_ime_hint">Select &lt;b>%1$s&lt;/b> as your default input method</string>
     <string name="next">Next</string>
-    <string name="prev">Prev</string>
+    <string name="prev">Back</string>
     <string name="done">Done</string>
     <string name="setup_keyboard">Finish setting up the keyboard</string>
     <string name="setup_channel">Setup Wizard</string>
@@ -199,42 +199,73 @@
     <string name="toolbar_num_row_on_password">Show number row on toolbar when inputting password</string>
     <string name="space_long_press_behavior">Space key long press behavior</string>
     <string name="space_behavior_voice_input">Voice input</string>
+    <string name="setup_voice_permissions">Allow microphone access to dictate by holding the space bar. You can also set this up later.</string>
+    <string name="setup_voice_models">Download SenseVoiceSmall for offline dictation. Translation into the keyboard language is optional. Tap Done to skip or leave downloads running.</string>
+    <string name="setup_step">Step %1$d of %2$d</string>
+    <string name="setup_title_enable">Turn on the keyboard</string>
+    <string name="setup_title_select">Make it your keyboard</string>
+    <string name="setup_title_permissions">Speak instead of typing</string>
+    <string name="setup_title_models">Get offline models</string>
+    <string name="voice_input_model_storage_grant">Grant access</string>
+    <string name="voice_settings_header_title">Hold the space bar and speak</string>
+    <string name="voice_settings_status_ready">Ready. Speech is recognized on this device.</string>
+    <string name="voice_settings_status_setup">Finish the steps below to start dictating offline.</string>
+    <string name="voice_microphone">Allow microphone access</string>
+    <string name="voice_microphone_settings">Open settings for microphone access</string>
+    <string name="voice_microphone_allowed">Microphone access granted</string>
+    <string name="voice_storage_shared">Shared storage is enabled. Compatible apps can reuse these models.</string>
+    <string name="voice_input_model_storage_private">Optional. Grant storage access before downloading to share models with other apps. Otherwise models stay in private storage.</string>
+    <string name="voice_input_model_storage">Shared storage access</string>
+    <string name="voice_input_shared_models">Model storage</string>
+    <string name="voice_model_ready">Ready</string>
+    <string name="voice_model_missing">Not downloaded · %1$s</string>
+    <string name="voice_model_optional">Not downloaded (optional) · %1$s</string>
+    <string name="voice_model_downloading">Downloading · %1$d%%</string>
+    <string name="voice_model_paused">Paused · %1$d%%</string>
+    <string name="voice_model_preparing">Preparing model…</string>
+    <string name="voice_model_error">Download failed. Check your connection and free storage.</string>
+    <string name="voice_model_download">Download</string>
+    <string name="voice_model_pause">Pause</string>
+    <string name="voice_model_resume">Resume</string>
+    <string name="voice_model_retry">Retry</string>
+    <string name="voice_model_action">%1$s · %2$s</string>
+    <string name="voice_model_confirm_delete">Delete %1$s? If shared, this also removes it for other apps.</string>
+    <string name="voice_model_delete_failed">Could not delete model</string>
+    <string name="voice_keep_ready_failed">Could not keep the speech model ready. The switch has been turned off.</string>
+    <string name="voice_model_busy">Wait for model updates to finish or pause downloads first.</string>
+    <string name="voice_storage_switch_warning">Shared storage uses a different folder. Private models and partial downloads will stay on this device and may need to be downloaded again. Revoke access to use the private folder again.</string>
+    <string name="voice_storage_unwritable">Cannot write to shared storage. Check storage access and available space.</string>
+    <string name="voice_storage_settings">Open storage settings</string>
+    <string name="voice_settings_unavailable">Could not open system settings.</string>
+    <string name="voice_model_cleanup">Cancel &amp; clean up</string>
+    <string name="voice_space_disabled">Holding the space bar does not start voice input.</string>
+    <string name="voice_space_restore">Use voice input on long press</string>
     <string name="voice_input_settings">Voice input</string>
-    <string name="voice_input_engine">ASR model</string>
     <string name="voice_input_asr_stage">Speech recognition</string>
-    <string name="voice_input_post_stage">Post-processing</string>
-    <string name="voice_input_post_model">Post-processing model</string>
-    <string name="voice_input_post_model_none">Keep the transcript</string>
-    <string name="voice_input_post_model_summary">%1$s · Translates to the current keyboard language</string>
-    <string name="voice_input_missing_post_model">Download %1$s in Voice input settings. Using the transcript.</string>
-    <string name="voice_input_post_processing_failed">Translation failed. Using the transcript.</string>
-    <string name="voice_input_post_model_plamo" translatable="false">plamo-3-translate-0.8b (Q4_K_M)</string>
-    <string name="voice_input_post_model_hy_q4" translatable="false">Hy-MT3-1.8B (Q4_K_M)</string>
-    <string name="voice_input_post_model_index" translatable="false">Index-Translate-2B (Q4_K_M)</string>
-    <string name="voice_input_missing_local_model">Download the selected voice model in Fcitx5 Voice settings: %1$s</string>
-    <string name="voice_input_model_sense_voice">SenseVoiceSmall (int8, sherpa-onnx)</string>
-    <string name="voice_input_model_zipformer">Streaming Zipformer zh-en (sherpa-onnx)</string>
-    <string name="voice_input_segment_silence">Auto-split silence interval</string>
+    <string name="voice_input_post_stage">Voice translation</string>
+    <string name="voice_input_post_model">Translation model</string>
+    <string name="voice_input_post_model_none">Translation off (keep transcript)</string>
+    <string name="voice_input_post_model_summary">%1$s · Translates into the keyboard language once downloaded. Until then, you get the original transcript.</string>
+    <string name="voice_input_post_processing_failed">Translation failed. Keeping the transcript.</string>
+    <string name="voice_input_missing_local_model">Download %1$s in Voice input settings to start dictating.</string>
+    <string name="voice_input_segment_silence">Pause between segments</string>
     <string name="voice_input_segment_silence_ms">%1$d ms</string>
     <string name="voice_input_segment_silence_summary">Split after %1$d ms of silence.</string>
-    <string name="voice_input_listening">Listening… swipe up to cancel</string>
+    <string name="voice_input_listening">Listening… Swipe up to cancel</string>
     <string name="voice_input_recording_hint">Recording…</string>
-    <string name="voice_input_cancelled">Voice input cancelled</string>
     <string name="voice_input_processing">Transcribing…</string>
-    <string name="voice_input_missing_permission">Microphone permission is required</string>
-    <string name="voice_input_failed">Voice input failed: %1$s</string>
-    <string name="voice_input_empty">No speech recognized</string>
-    <string name="voice_input_keep_model_ready">Keep local model ready</string>
-    <string name="voice_input_keep_model_ready_summary">Preload the selected local model and help keep it in memory while idle.</string>
-    <string name="voice_input_keep_model_ready_unavailable">Download a selected local model to keep it ready.</string>
-    <string name="voice_input_model_notification_channel">Voice model retention</string>
-    <string name="voice_input_model_keeping_ready">Prioritizing the voice process to help retain the local model in memory</string>
-    <string name="voice_input_release_model">Release model</string>
-    <string name="voice_input_shared_models">Shared local models</string>
-    <string name="voice_input_model_storage">Shared storage permission</string>
-    <string name="voice_input_model_storage_private">Tap to allow All files access to share local models across apps</string>
-    <string name="voice_input_model_manager">Manage models</string>
-    <string name="voice_input_model_manager_summary">Download or delete local models</string>
+    <string name="voice_input_missing_permission">Allow microphone access in Voice input settings.</string>
+    <string name="voice_input_failed">Voice input failed. Please try again.</string>
+    <string name="voice_input_keep_model_ready">Keep speech model ready</string>
+    <string name="voice_input_keep_model_ready_summary">Preload the speech model and keep it in memory when possible.</string>
+    <string name="voice_input_keep_model_ready_unavailable">Download the speech model first.</string>
+    <string name="voice_input_model_notification_channel">Speech model</string>
+    <string name="voice_input_model_keeping_ready">Keeping the speech model in memory for faster dictation.</string>
+    <string name="voice_input_release_model">Unload model</string>
+    <string name="voice_input_model_sense_voice" translatable="false">SenseVoiceSmall (int8)</string>
+    <string name="voice_input_post_model_hy_q4" translatable="false">Hy-MT3-1.8B (Q4_K_M)</string>
+    <string name="voice_input_post_model_plamo" translatable="false">plamo-3-translate-0.8b (Q4_K_M)</string>
+    <string name="voice_input_post_model_index" translatable="false">Index-Translate-2B (Q4_K_M)</string>
     <string name="space_behavior_none">None</string>
     <string name="space_behavior_enumerate">Enumerate input methods</string>
     <string name="space_behavior_activate">Toggle input method activate state</string>

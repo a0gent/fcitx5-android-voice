@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="qy_canvas">#0F1626</color>
+    <color name="qy_surface">#1A2338</color>
+    <color name="qy_ink">#E8EDFA</color>
+    <color name="qy_muted">#9AA7C4</color>
+    <color name="qy_accent">#8AA2FF</color>
+    <color name="qy_on_accent">#0E1A3D</color>
+    <color name="qy_accent_pressed">#A9BBFF</color>
+    <color name="qy_tint">#24305A</color>
+    <color name="qy_stroke">#2A3550</color>
+    <color name="qy_coral">#FF8E70</color>
+    <color name="qy_success">#4ADE80</color>
+    <color name="qy_success_tint">#173A2A</color>
+    <color name="qy_error">#FF8A95</color>
+    <color name="qy_error_tint">#3D1E26</color>
+    <color name="qy_illus_backdrop">#34427F</color>
+    <color name="qy_illus_mist">#3E4E8F</color>
+    <color name="qy_accent_veil">#1F8AA2FF</color>
+    <color name="qy_accent_veil_strong">#338AA2FF</color>
+    <color name="qy_action_text">@color/qy_accent</color>
+    <color name="qy_delete_text">@color/qy_error</color>
+</resources>

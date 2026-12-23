@@ -48,6 +48,7 @@
     <application
         android:name=".FcitxApplication"
         android:allowBackup="true"
+        android:requestLegacyExternalStorage="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/full_backup_content"
         android:icon="@mipmap/app_icon"
@@ -58,6 +59,7 @@
         tools:targetApi="33">
         <activity
             android:name=".ui.setup.SetupActivity"
+            android:theme="@style/Theme.QingyuSetup"
             android:exported="false"
             android:launchMode="singleTask" />
         <activity

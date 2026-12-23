@@ -74,7 +74,17 @@ class MainActivity : AppCompatActivity() {
             }
         }
         processIntent(intent)
-        checkMicrophonePermission()
+    }
+
+    // Setup is singleTask. Wait until this window actually comes to the foreground.
+    private var checkedNotifications = false
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && !checkedNotifications) {
+            checkedNotifications = true
+            checkNotificationPermission()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -119,14 +129,6 @@ class MainActivity : AppCompatActivity() {
 
     private var needNotifications by AppPrefs.getInstance().internal.needNotifications
 
-    private fun checkMicrophonePermission() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            checkNotificationPermission()
-        } else {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MICROPHONE)
-        }
-    }
-
     private fun checkNotificationPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
@@ -161,10 +163,6 @@ class MainActivity : AppCompatActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQUEST_MICROPHONE) {
-            checkNotificationPermission()
-            return
-        }
         if (requestCode != REQUEST_NOTIFICATION) return
         // do not ask again if user denied the request
         needNotifications = grantResults.getOrNull(0) == PackageManager.PERMISSION_GRANTED
@@ -179,7 +177,6 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val REQUEST_NOTIFICATION = 0
-        private const val REQUEST_MICROPHONE = 1
         const val EXTRA_SETTINGS_ROUTE = "${BuildConfig.APPLICATION_ID}.EXTRA_SETTINGS_ROUTE"
     }
 

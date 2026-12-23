@@ -45,7 +45,7 @@ internal object VoiceLocalModelKit {
         return PeerEntry(
             packageName = packageName,
             priority = builtin?.priority ?: HostPriority,
-            displayName = builtin?.displayName ?: "Fcitx5 语音输入法",
+            displayName = builtin?.displayName ?: packageName,
             sha256 = builtin?.sha256 ?: ""
         )
     }

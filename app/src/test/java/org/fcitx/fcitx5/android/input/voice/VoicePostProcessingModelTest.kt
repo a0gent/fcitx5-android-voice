@@ -17,7 +17,7 @@ class VoicePostProcessingModelTest {
         assertEquals(models, models.map { VoicePostProcessingModel.fromId(it.id) })
         assertTrue(models.none { LocalVoiceModelOption.fromId(it.id) != null })
         assertEquals(models.size, models.map { it.id }.toSet().size)
-        assertEquals(listOf(573_126_848L, 1_348_432_160L, 1_312_164_352L), models.map { it.catalogModel.totalBytes })
+        assertEquals(listOf(1_348_432_160L, 573_126_848L, 1_312_164_352L), models.map { it.catalogModel.totalBytes })
         assertTrue(models.all { it.catalogModel.files.single().sha256.matches(Regex("[a-f0-9]{64}")) })
     }
 

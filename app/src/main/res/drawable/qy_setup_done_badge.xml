@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The emerald success badge from the Flash Translate onboarding scenes. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp"
+    android:height="40dp"
+    android:viewportWidth="40"
+    android:viewportHeight="40">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M1.5,20 A18.5,18.5 0 1,1 38.5,20 A18.5,18.5 0 1,1 1.5,20 Z" />
+    <path
+        android:fillColor="#1DB954"
+        android:pathData="M4,20 A16,16 0 1,1 36,20 A16,16 0 1,1 4,20 Z" />
+    <path
+        android:pathData="M13,20 L18,25 L27,15"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.4" />
+</vector>

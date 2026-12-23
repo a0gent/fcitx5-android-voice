@@ -23,10 +23,10 @@ import java.util.ArrayDeque
 import java.util.concurrent.atomic.AtomicBoolean
 
 class WavRecorder(private val scope: CoroutineScope) {
-    class Session<T> internal constructor(
+    class Session internal constructor(
         internal val recorder: AudioRecord,
         val writer: Job,
-        val chunks: Channel<T>,
+        val chunks: Channel<File>,
         internal val stopping: AtomicBoolean
     )
 
@@ -36,43 +36,10 @@ class WavRecorder(private val scope: CoroutineScope) {
         vad
     }
 
-    fun start(directory: File, segmentSilenceMs: Int): Session<File> {
-        directory.mkdirs()
-        var segmenter: SpeechSegmenter? = null
-        var segmentIndex = 0
-        return capture(
-            output = Channel(Channel.UNLIMITED, onUndeliveredElement = { it.delete() }),
-            maxSamples = SampleRate * 30,
-            read = { buffer, count, output ->
-                val segments = segmenter ?: SpeechSegmenter(segmentSilenceMs, vad::predict).also {
-                    vad.reset()
-                    segmenter = it
-                }
-                segments.accept(buffer, count).forEach { pcm ->
-                    enqueueSegment(directory, output, segmentIndex++, pcm)
-                }
-            },
-            complete = { output ->
-                segmenter?.flush()?.let { enqueueSegment(directory, output, segmentIndex, it) }
-            }
-        )
-    }
-
-    fun startStreaming(): Session<FloatArray> = capture(
-        output = Channel(capacity = 256),
-        read = { buffer, count, output ->
-            val pcm = FloatArray(count) { buffer[it] / 32768f }
-            check(output.trySend(pcm).isSuccess) { "Streaming ASR could not keep up with the microphone" }
-        }
-    )
-
     @SuppressLint("MissingPermission")
-    private fun <T> capture(
-        output: Channel<T>,
-        maxSamples: Int? = null,
-        read: (ShortArray, Int, Channel<T>) -> Unit,
-        complete: (Channel<T>) -> Unit = {}
-    ): Session<T> {
+    fun start(directory: File, segmentSilenceMs: Int): Session {
+        directory.mkdirs()
+        val output = Channel<File>(Channel.UNLIMITED, onUndeliveredElement = { it.delete() })
         val minBufferBytes = AudioRecord.getMinBufferSize(
             SampleRate,
             AudioFormat.CHANNEL_IN_MONO,
@@ -97,23 +64,31 @@ class WavRecorder(private val scope: CoroutineScope) {
 
         val stopping = AtomicBoolean(false)
         val writer = scope.launch(Dispatchers.IO) {
-            var remaining = maxSamples
+            var segmenter: SpeechSegmenter? = null
+            var segmentIndex = 0
+            var remaining = SampleRate * 30
             val buffer = ShortArray(SileroVad.FrameSamples)
             try {
                 while (isActive && !stopping.get() && remaining != 0) {
                     val count = recorder.read(
                         buffer,
                         0,
-                        minOf(buffer.size, remaining ?: buffer.size),
+                        minOf(buffer.size, remaining),
                         AudioRecord.READ_BLOCKING
                     )
                     if (count <= 0 && stopping.get()) break
                     check(count >= 0) { "AudioRecord.read failed: $count" }
                     if (count == 0) continue
-                    remaining = remaining?.minus(count)
-                    read(buffer, count, output)
+                    remaining -= count
+                    val detector = segmenter ?: SpeechSegmenter(segmentSilenceMs, vad::predict).also {
+                        vad.reset()
+                        segmenter = it
+                    }
+                    detector.accept(buffer, count).forEach { pcm ->
+                        enqueueSegment(directory, output, segmentIndex++, pcm)
+                    }
                 }
-                if (isActive) complete(output)
+                if (isActive) segmenter?.flush()?.let { enqueueSegment(directory, output, segmentIndex, it) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
@@ -128,9 +103,9 @@ class WavRecorder(private val scope: CoroutineScope) {
         return Session(recorder, writer, output, stopping)
     }
 
-    fun requestStop(session: Session<*>) = stopMicrophone(session.recorder, session.stopping)
+    fun requestStop(session: Session) = stopMicrophone(session.recorder, session.stopping)
 
-    fun abort(session: Session<*>) {
+    fun abort(session: Session) {
         session.writer.cancel()
         requestStop(session)
         session.chunks.cancel()

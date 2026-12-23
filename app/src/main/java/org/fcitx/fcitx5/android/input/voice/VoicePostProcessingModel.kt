@@ -10,8 +10,8 @@ internal enum class VoicePostProcessingModel(
     override val id: String,
     @StringRes override val label: Int
 ) : DownloadableVoiceModel {
-    Plamo("plamo-3-translate-0.8b-q4-k-m", R.string.voice_input_post_model_plamo),
     HyMtQ4("hy-mt3-1.8b-q4-k-m", R.string.voice_input_post_model_hy_q4),
+    Plamo("plamo-3-translate-0.8b-q4-k-m", R.string.voice_input_post_model_plamo),
     IndexTranslate("index-translate-2b-q4-k-m", R.string.voice_input_post_model_index);
 
     val modelFile get() = directory().resolve(catalogModel.files.single().name)
@@ -43,6 +43,7 @@ internal enum class VoicePostProcessingModel(
     }
 
     companion object {
+        val Default = HyMtQ4
         const val None = "none"
         fun fromId(id: String?) = entries.firstOrNull { it.id == id }
     }

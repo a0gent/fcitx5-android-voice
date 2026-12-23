@@ -5,7 +5,6 @@ package org.fcitx.fcitx5.android.input.voice
 
 import android.content.ComponentCallbacks2
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
-import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import java.io.Closeable
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
@@ -108,16 +107,13 @@ internal class SherpaRecognizerCache<T : Any>(
 
 internal object SherpaRecognizerCaches {
     val offline = SherpaRecognizerCache<OfflineRecognizer>(OfflineRecognizer::release)
-    val online = SherpaRecognizerCache<OnlineRecognizer>(OnlineRecognizer::release)
 
     fun releaseExcept(model: LocalVoiceModelOption?) {
         offline.releaseExcept(model)
-        online.releaseExcept(model)
     }
 
     fun release(model: LocalVoiceModelOption) {
         offline.release(model)
-        online.release(model)
     }
 
     @Suppress("DEPRECATION") // Older Android versions still send running-pressure levels.

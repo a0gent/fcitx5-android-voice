@@ -3,176 +3,202 @@
  */
 package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
-import android.Manifest
 import android.content.SharedPreferences
-import android.os.Build
 import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.view.ContextThemeWrapper
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.SwitchPreferenceCompat
-import app.localmodel.kit.LocalModelKit
-import app.localmodel.kit.storage.ModelStoragePermission
-import app.localmodel.kit.storage.StorageMode
-import app.localmodel.kit.ui.LocalModelSettingsActivity
+import app.localmodel.kit.download.DownloadState
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.input.voice.LocalVoiceBackend
-import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelOption
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.input.keyboard.SpaceLongPressBehavior
+import org.fcitx.fcitx5.android.input.voice.DownloadableVoiceModel
+import org.fcitx.fcitx5.android.input.voice.LocalVoiceModelDownloader
 import org.fcitx.fcitx5.android.input.voice.ModelKeepAliveService
 import org.fcitx.fcitx5.android.input.voice.VoiceInputPreferences
+import org.fcitx.fcitx5.android.input.voice.VoiceModelStatus
 import org.fcitx.fcitx5.android.input.voice.VoicePostProcessingModel
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
+import org.fcitx.fcitx5.android.ui.voice.VoiceCardPreference
+import org.fcitx.fcitx5.android.ui.voice.VoicePermissions
+import org.fcitx.fcitx5.android.ui.voice.actionLabel
+import org.fcitx.fcitx5.android.ui.voice.description
+import org.fcitx.fcitx5.android.ui.voice.observeVoiceDownloads
+import org.fcitx.fcitx5.android.ui.voice.performAction
+import org.fcitx.fcitx5.android.ui.voice.removeModel
 
 class VoiceInputSettingsFragment : PaddingPreferenceFragment() {
-    private var listener: SharedPreferences.OnSharedPreferenceChangeListener? = null
-    private var refreshAll: () -> Unit = {}
+    private val spaceKey = AppPrefs.getInstance().keyboard.spaceKeyLongPressBehavior
+    private var refresh: () -> Unit = {}
+    private val permissions = VoicePermissions(this) { refresh() }
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        when (key) {
+            VoiceInputPreferences.KeepModelReady, VoiceInputPreferences.PostProcessingModel, spaceKey.key -> refresh()
+        }
+    }
+
+    // Preference rows are inflated with the RecyclerView's context.
+    override fun onCreateRecyclerView(inflater: LayoutInflater, parent: ViewGroup, savedInstanceState: Bundle?) =
+        super.onCreateRecyclerView(inflater.cloneInContext(preferenceScreen.context), parent, savedInstanceState)
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        observeVoiceDownloads { refresh() }
+    }
 
     override fun onResume() {
         super.onResume()
-        // Storage permission and the shared model page can change model state.
-        refreshAll()
+        preferenceManager.sharedPreferences?.registerOnSharedPreferenceChangeListener(listener)
+        refresh()
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        @Suppress("DEPRECATION")
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == ModelStoragePermission.LEGACY_STORAGE_REQUEST_CODE) refreshAll()
-    }
-
-    override fun onStart() {
-        super.onStart()
-        preferenceManager.sharedPreferences?.let {
-            it.registerOnSharedPreferenceChangeListener(listener)
-            listener?.onSharedPreferenceChanged(it, VoiceInputPreferences.KeepModelReady)
-        }
-    }
-
-    override fun onStop() {
+    override fun onPause() {
         preferenceManager.sharedPreferences?.unregisterOnSharedPreferenceChangeListener(listener)
-        super.onStop()
+        super.onPause()
     }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        val context = requireContext()
-        val initial = VoiceInputPreferences.selectedAsr()
+        val context = ContextThemeWrapper(requireContext(), R.style.Theme_QingyuSetup)
+        // Migrate before ListPreference reads or persists a default.
+        val asr = VoiceInputPreferences.selectedAsr()
         val screen = preferenceManager.createPreferenceScreen(context)
         preferenceScreen = screen
+        fun category(label: Int) = PreferenceCategory(context).apply {
+            setTitle(label)
+            screen.addPreference(this)
+        }
 
-        val storageStage = PreferenceCategory(context).apply { setTitle(R.string.voice_input_shared_models) }
-        val asrStage = PreferenceCategory(context).apply { setTitle(R.string.voice_input_asr_stage) }
-        val postStage = PreferenceCategory(context).apply { setTitle(R.string.voice_input_post_stage) }
-        screen.addPreference(storageStage)
-        screen.addPreference(asrStage)
-        screen.addPreference(postStage)
+        fun card(label: Int, icon: Int) = VoiceCardPreference(context).apply {
+            setTitle(label)
+            setIcon(icon)
+        }
 
-        val storage = Preference(context).apply {
-            setTitle(R.string.voice_input_model_storage)
-            setSummary(R.string.voice_input_model_storage_private)
-            isIconSpaceReserved = false
+        val header = Preference(context).apply {
+            layoutResource = R.layout.voice_settings_header
+            setTitle(R.string.voice_settings_header_title)
+            isSelectable = false
+            screen.addPreference(this)
+        }
+        val speech = category(R.string.voice_input_asr_stage)
+        val microphone = card(R.string.voice_microphone, R.drawable.ic_baseline_keyboard_voice_24).apply {
             setOnPreferenceClickListener {
-                requestSharedStorage()
+                permissions.requestMicrophone()
                 true
             }
         }
-        val manager = Preference(context).apply {
-            setTitle(R.string.voice_input_model_manager)
-            setSummary(R.string.voice_input_model_manager_summary)
-            isIconSpaceReserved = false
+        val shortcut = card(R.string.voice_space_disabled, R.drawable.ic_baseline_keyboard_24).apply {
+            show(null, R.string.voice_space_restore)
             setOnPreferenceClickListener {
-                openModelManager()
+                spaceKey.setValue(SpaceLongPressBehavior.VoiceInput)
                 true
             }
         }
-        listOf(storage, manager).forEach(storageStage::addPreference)
-
-        val engine = ListPreference(context).apply {
-            key = VoiceInputPreferences.AsrModel
-            setTitle(R.string.voice_input_engine)
-            entries = LocalVoiceModelOption.entries.map { context.getString(it.label) }.toTypedArray()
-            entryValues = LocalVoiceModelOption.entries.map { it.id }.toTypedArray()
-            setDefaultValue(initial.id)
-            summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
-            isIconSpaceReserved = false
-        }
-        val postModel = ListPreference(context).apply {
-            key = VoiceInputPreferences.PostProcessingModel
-            setTitle(R.string.voice_input_post_model)
-            entries = (listOf(context.getString(R.string.voice_input_post_model_none)) +
-                VoicePostProcessingModel.entries.map { context.getString(it.label) }).toTypedArray()
-            entryValues = (listOf(VoicePostProcessingModel.None) +
-                VoicePostProcessingModel.entries.map { it.id }).toTypedArray()
-            setDefaultValue(VoicePostProcessingModel.None)
-            summaryProvider = Preference.SummaryProvider<ListPreference> {
-                val model = VoicePostProcessingModel.fromId(it.value)
-                if (model == null) context.getString(R.string.voice_input_post_model_none)
-                else context.getString(R.string.voice_input_post_model_summary, context.getString(model.label))
-            }
-            isIconSpaceReserved = false
-        }
+        val engine = card(asr.label, R.drawable.ic_baseline_keyboard_voice_24)
         val keepAlive = SwitchPreferenceCompat(context).apply {
             key = VoiceInputPreferences.KeepModelReady
             setTitle(R.string.voice_input_keep_model_ready)
             setDefaultValue(false)
             isIconSpaceReserved = false
+            setOnPreferenceChangeListener { _, value ->
+                if (value == true) {
+                    VoiceInputPreferences.setKeepModelReady(true)
+                    ModelKeepAliveService.start(context)
+                } else {
+                    ModelKeepAliveService.stop(context)
+                }
+                false
+            }
         }
-        val silence = silencePreference()
-        listOf(engine, keepAlive, silence).forEach(asrStage::addPreference)
-        postStage.addPreference(postModel)
+        listOf(shortcut, microphone, engine, silencePreference(), keepAlive).forEach(speech::addPreference)
 
-        fun refresh() {
-            storage.isVisible = LocalModelKit.store().mode != StorageMode.SHARED_SD
-            val localModel = VoiceInputPreferences.selectedAsr()
+        val translation = category(R.string.voice_input_post_stage)
+        val selector = ListPreference(context).apply {
+            key = VoiceInputPreferences.PostProcessingModel
+            setTitle(R.string.voice_input_post_model)
+            entries = (VoicePostProcessingModel.entries.map { context.getString(it.label) } +
+                context.getString(R.string.voice_input_post_model_none)).toTypedArray()
+            entryValues = (VoicePostProcessingModel.entries.map { it.id } + VoicePostProcessingModel.None).toTypedArray()
+            setDefaultValue(VoicePostProcessingModel.Default.id)
+            isIconSpaceReserved = false
+        }
+        translation.addPreference(selector)
+        val translations = VoicePostProcessingModel.entries.associateWith { model ->
+            card(model.label, R.drawable.qy_ic_translate).also { translation.addPreference(it) }
+        }
+        val storage = card(R.string.voice_input_model_storage, R.drawable.qy_ic_folder_shared).apply {
+            setOnPreferenceClickListener {
+                permissions.requestStorage()
+                true
+            }
+        }
+        category(R.string.voice_input_shared_models).addPreference(storage)
+
+        refresh = {
+            val selected = VoiceInputPreferences.selectedPostProcessor()
+            val asrReady = engine.render(asr, selected = true).ready
+            val canRecord = permissions.canRecord
+            val space = spaceKey.getValue()
+            shortcut.isVisible = space != SpaceLongPressBehavior.VoiceInput
+            header.setSummary(
+                when {
+                    VoiceInputPreferences.isReadyForDictation(canRecord, asrReady, space) -> R.string.voice_settings_status_ready
+                    shortcut.isVisible -> R.string.voice_space_disabled
+                    else -> R.string.voice_settings_status_setup
+                }
+            )
+            microphone.isVisible = !canRecord
+            microphone.setTitle(permissions.microphoneAction)
             keepAlive.isChecked = VoiceInputPreferences.keepModelReady()
-            keepAlive.isEnabled = keepAlive.isChecked || VoiceInputPreferences.isModelReady(localModel)
+            keepAlive.isEnabled = keepAlive.isChecked || asrReady
             keepAlive.setSummary(
                 if (keepAlive.isEnabled) R.string.voice_input_keep_model_ready_summary
                 else R.string.voice_input_keep_model_ready_unavailable
             )
-            silence.isVisible = localModel.backend is LocalVoiceBackend.Segmented
-        }
-
-        keepAlive.setOnPreferenceChangeListener { _, value ->
-            if (value == true) {
-                VoiceInputPreferences.setKeepModelReady(true)
-                ModelKeepAliveService.start(context)
+            selector.summary = if (selected == null) {
+                getString(R.string.voice_input_post_model_none)
             } else {
-                ModelKeepAliveService.stop(context)
+                getString(R.string.voice_input_post_model_summary, getString(selected.label))
             }
-            false
+            translations.forEach { (model, preference) -> preference.render(model, model == selected) }
+            storage.isSelectable = !permissions.canShare
+            storage.setSummary(permissions.storageHint)
+            storage.show(null, if (storage.isSelectable) permissions.storageAction else 0)
         }
-        listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            when (key) {
-                VoiceInputPreferences.AsrModel -> {
-                    refresh()
-                    ModelKeepAliveService.updateSelection(context)
-                }
-                VoiceInputPreferences.KeepModelReady, VoiceInputPreferences.PostProcessingModel -> refresh()
-            }
-        }
-        refreshAll = ::refresh
         refresh()
     }
 
-    private fun openModelManager() {
-        val (asr, post) = VoiceInputPreferences.selectedModels()
-        startActivity(LocalModelSettingsActivity.createIntent(requireContext(), listOfNotNull(asr.id, post?.id)))
-    }
-
-    /** "All files access" on API 30+, runtime storage permissions on API 23..29. */
-    private fun requestSharedStorage() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            startActivity(ModelStoragePermission.createManageStorageIntent(requireContext()))
-        } else {
-            @Suppress("DEPRECATION")
-            requestPermissions(
-                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE),
-                ModelStoragePermission.LEGACY_STORAGE_REQUEST_CODE
-            )
+    // Keep installed and in-progress downloads manageable even after switching models.
+    private fun VoiceCardPreference.render(model: DownloadableVoiceModel, selected: Boolean): VoiceModelStatus {
+        val status = LocalVoiceModelDownloader.status(model)
+        isVisible = selected || status.state != DownloadState.IDLE
+        if (!isVisible) return status
+        val action = if (status.ready) R.string.delete else status.actionLabel
+        summary = status.description(context, model)
+        onCleanUp = { removeModel(model, partialOnly = true) }
+        show(status, action ?: 0, destructive = status.ready)
+        isSelectable = action != null
+        setOnPreferenceClickListener {
+            if (status.ready) confirmDelete(model) else status.performAction(model)
+            true
         }
+        return status
     }
 
-    private fun silencePreference() = ListPreference(requireContext()).apply {
+    private fun confirmDelete(model: DownloadableVoiceModel) {
+        AlertDialog.Builder(preferenceScreen.context)
+            .setMessage(getString(R.string.voice_model_confirm_delete, getString(model.label)))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.delete) { _, _ -> removeModel(model, partialOnly = false) }
+            .show()
+    }
+
+    private fun silencePreference() = ListPreference(preferenceScreen.context).apply {
         key = VoiceInputPreferences.SegmentSilence
         setTitle(R.string.voice_input_segment_silence)
         val options = VoiceInputPreferences.segmentSilenceOptionsMs

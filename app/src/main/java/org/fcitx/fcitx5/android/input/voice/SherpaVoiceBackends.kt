@@ -7,85 +7,10 @@ import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
-import com.k2fsa.sherpa.onnx.OnlineModelConfig
-import com.k2fsa.sherpa.onnx.OnlineRecognizer
-import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
-import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.WaveReader
 import java.io.File
 
-internal object ZipformerVoiceBackend : LocalVoiceBackend.Streaming {
-    override fun open(): StreamingRecognizer {
-        val lease = SherpaRecognizerCaches.online.acquire(
-            LocalVoiceModelOption.Zipformer,
-            { ModelKeepAliveService.isKeepingReady(LocalVoiceModelOption.Zipformer) },
-            ::createRecognizer
-        )
-        return try {
-            ZipformerStream(lease)
-        } catch (error: Throwable) {
-            lease.close()
-            throw error
-        }
-    }
-
-    internal fun createRecognizer(): OnlineRecognizer {
-        val model = LocalVoiceModelOption.Zipformer
-        check(model.isReady()) { "Streaming Zipformer is not installed" }
-        val dir = model.directory()
-        return OnlineRecognizer(
-            config = OnlineRecognizerConfig(
-                modelConfig = OnlineModelConfig(
-                    transducer = OnlineTransducerModelConfig(
-                        encoder = dir.resolve("encoder-epoch-99-avg-1.int8.onnx").absolutePath,
-                        decoder = dir.resolve("decoder-epoch-99-avg-1.int8.onnx").absolutePath,
-                        joiner = dir.resolve("joiner-epoch-99-avg-1.int8.onnx").absolutePath
-                    ),
-                    tokens = dir.resolve("tokens.txt").absolutePath,
-                    modelType = "zipformer",
-                    numThreads = 2
-                )
-            )
-        )
-    }
-
-    private class ZipformerStream(
-        private val lease: SherpaRecognizerCache.Lease<OnlineRecognizer>
-    ) : StreamingRecognizer {
-        private val recognizer = lease.recognizer
-        private val stream = recognizer.createStream()
-
-        override fun accept(samples: FloatArray): StreamingResult {
-            stream.acceptWaveform(samples, WavRecorder.SampleRate)
-            val text = decode()
-            val endpoint = recognizer.isEndpoint(stream)
-            if (endpoint) recognizer.reset(stream)
-            return StreamingResult(text, endpoint)
-        }
-
-        override fun finish(): String {
-            // Supply the right context needed to decode the final frames.
-            stream.acceptWaveform(FloatArray(WavRecorder.SampleRate / 2), WavRecorder.SampleRate)
-            stream.inputFinished()
-            return decode()
-        }
-
-        private fun decode(): String {
-            while (recognizer.isReady(stream)) recognizer.decode(stream)
-            return recognizer.getResult(stream).text
-        }
-
-        override fun close() {
-            try {
-                stream.release()
-            } finally {
-                lease.close()
-            }
-        }
-    }
-}
-
-internal object SenseVoiceSmallVoiceBackend : LocalVoiceBackend.Segmented {
+internal object SenseVoiceSmallVoiceBackend : LocalVoiceBackend {
     override fun open(): SegmentRecognizer {
         val lease = SherpaRecognizerCaches.offline.acquire(
             LocalVoiceModelOption.SenseVoiceSmall,

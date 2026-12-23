@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Qingyu brand palette, shared with Flash Translate (cobalt, coral and soft blue canvas). -->
+<resources>
+    <color name="qy_canvas">#F4F6FC</color>
+    <color name="qy_surface">#FFFFFF</color>
+    <color name="qy_ink">#162442</color>
+    <color name="qy_muted">#586886</color>
+    <color name="qy_accent">#3458DB</color>
+    <color name="qy_on_accent">#FFFFFF</color>
+    <color name="qy_accent_pressed">#2345B4</color>
+    <color name="qy_tint">#E7EDFF</color>
+    <color name="qy_stroke">#E3E8F4</color>
+    <color name="qy_coral">#FF7A59</color>
+    <color name="qy_success">#15803D</color>
+    <color name="qy_success_tint">#DCF5E5</color>
+    <color name="qy_error">#C43F50</color>
+    <color name="qy_error_tint">#FCE7EA</color>
+    <color name="qy_illus_backdrop">#E9E9FF</color>
+    <color name="qy_illus_mist">#E3ECFF</color>
+    <!-- Translucent accent layers that read well on any settings background. -->
+    <color name="qy_accent_veil">#143458DB</color>
+    <color name="qy_accent_veil_strong">#263458DB</color>
+    <color name="qy_action_text">#203FAD</color>
+    <color name="qy_delete_text">#982436</color>
+</resources>

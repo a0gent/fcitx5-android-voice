@@ -15,8 +15,7 @@ internal enum class LocalVoiceModelOption(
     @StringRes override val label: Int,
     val backend: LocalVoiceBackend
 ) : DownloadableVoiceModel {
-    SenseVoiceSmall("sense-voice-small-int8", R.string.voice_input_model_sense_voice, SenseVoiceSmallVoiceBackend),
-    Zipformer("zipformer-zh-en", R.string.voice_input_model_zipformer, ZipformerVoiceBackend);
+    SenseVoiceSmall("sense-voice-small-int8", R.string.voice_input_model_sense_voice, SenseVoiceSmallVoiceBackend);
 
     companion object {
         fun fromId(id: String?) = entries.firstOrNull { it.id == id }

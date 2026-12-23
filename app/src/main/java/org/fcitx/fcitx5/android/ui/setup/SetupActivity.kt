@@ -4,14 +4,20 @@
  */
 package org.fcitx.fcitx5.android.ui.setup
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.app.NotificationCompat
 import androidx.core.view.ViewCompat
@@ -22,17 +28,24 @@ import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.ViewPager2
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.databinding.ActivitySetupBinding
-import org.fcitx.fcitx5.android.ui.setup.SetupPage.Companion.firstUndonePage
-import org.fcitx.fcitx5.android.ui.setup.SetupPage.Companion.isLastPage
+import org.fcitx.fcitx5.android.input.voice.VoiceInputPreferences
+import org.fcitx.fcitx5.android.utils.InputMethodUtil
 import org.fcitx.fcitx5.android.utils.notificationManager
 
 class SetupActivity : FragmentActivity() {
 
     private lateinit var viewPager: ViewPager2
 
+    private val back = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            viewPager.currentItem -= 1
+        }
+    }
+
     private lateinit var skipButton: Button
     private lateinit var prevButton: Button
     private lateinit var nextButton: Button
+    private lateinit var stepIndicator: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,6 +57,19 @@ class SetupActivity : FragmentActivity() {
             windowInsets
         }
         setContentView(binding.root)
+        stepIndicator = binding.stepIndicator.apply {
+            val gap = (6 * resources.displayMetrics.density).toInt()
+            SetupPage.entries.forEachIndexed { index, _ ->
+                val segment = View(context).apply {
+                    setBackgroundResource(R.drawable.qy_step_segment)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }
+                addView(segment, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    if (index > 0) marginStart = gap
+                })
+            }
+        }
+        onBackPressedDispatcher.addCallback(this, back)
         skipButton = binding.skipButton.apply {
             text = getString(R.string.skip)
             setOnClickListener { finish() }
@@ -54,9 +80,14 @@ class SetupActivity : FragmentActivity() {
         }
         nextButton = binding.nextButton.apply {
             setOnClickListener {
-                if (viewPager.currentItem != SetupPage.entries.size - 1)
-                    viewPager.currentItem += 1
-                else finish()
+                val page = SetupPage.entries[viewPager.currentItem]
+                val next = page.nextPage()
+                if (next == null) {
+                    finish()
+                } else {
+                    if (page == SetupPage.Models) Toast.makeText(this@SetupActivity, next.title, Toast.LENGTH_SHORT).show()
+                    viewPager.currentItem = next.ordinal
+                }
             }
         }
         viewPager = binding.viewpager.apply {
@@ -65,29 +96,45 @@ class SetupActivity : FragmentActivity() {
                 override fun onPageSelected(position: Int) = updateButtons()
             })
         }
-        // skip to undone page
-        firstUndonePage()?.let { viewPager.currentItem = it.ordinal }
+        if (savedInstanceState == null) {
+            val start = SetupPage.firstRequiredPage() ?: SetupPage.Permissions
+            viewPager.setCurrentItem(start.ordinal, false)
+        }
         updateButtons()
         shown = true
         createNotificationChannel()
     }
 
-    private fun updateButtons() {
-        val allDone = !SetupPage.hasUndonePage()
-        val isFirstPage = viewPager.currentItem == 0
-        val isLastPage = viewPager.currentItem.isLastPage()
+    internal fun setComplete(page: SetupPage, done: Boolean) {
+        if (::stepIndicator.isInitialized) stepIndicator.getChildAt(page.ordinal).isActivated = done
+    }
 
-        prevButton.visibility = if (isFirstPage) View.GONE else View.VISIBLE
-        skipButton.visibility = if (allDone) View.GONE else View.VISIBLE
+    private fun updateButtons() {
+        val isFirstPage = viewPager.currentItem == 0
+        val isLastPage = viewPager.currentItem == SetupPage.Models.ordinal
+
+        back.isEnabled = !isFirstPage
+        prevButton.visibility = if (isFirstPage) View.INVISIBLE else View.VISIBLE
+        skipButton.visibility = if (isLastPage) View.INVISIBLE else View.VISIBLE
         nextButton.text = getString(if (isLastPage) R.string.done else R.string.next)
-        nextButton.visibility = if (isLastPage && !allDone) View.GONE else View.VISIBLE
+
+        val current = viewPager.currentItem
+        for (index in 0 until stepIndicator.childCount) {
+            stepIndicator.getChildAt(index).isSelected = index == current
+        }
+        // Adjacent fragments may not exist yet, especially when restoring the last page.
+        setComplete(SetupPage.Enable, InputMethodUtil.isEnabled())
+        setComplete(SetupPage.Select, InputMethodUtil.isSelected())
+        setComplete(SetupPage.Permissions, checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+        setComplete(SetupPage.Models, VoiceInputPreferences.isAvailable())
+        stepIndicator.contentDescription = getString(R.string.setup_step, current + 1, SetupPage.entries.size)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) return
         supportFragmentManager.fragments.forEach {
-            if (it.isVisible) (it as SetupFragment).sync()
+            if (it.isVisible) (it as? SetupFragment)?.sync()
         }
         updateButtons()
     }
@@ -98,13 +145,13 @@ class SetupActivity : FragmentActivity() {
                 CHANNEL_ID,
                 getText(R.string.setup_channel),
                 NotificationManager.IMPORTANCE_HIGH
-            ).apply { description = CHANNEL_ID }
+            ).apply { description = getString(R.string.setup_keyboard) }
             notificationManager.createNotificationChannel(channel)
         }
     }
 
-    override fun onPause() {
-        if (SetupPage.hasUndonePage())
+    override fun onStop() {
+        if (!isFinishing && !isChangingConfigurations && SetupPage.firstRequiredPage() != null)
             NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_baseline_keyboard_24)
                 .setContentTitle(getText(R.string.app_name))
@@ -121,7 +168,7 @@ class SetupActivity : FragmentActivity() {
                 .setAutoCancel(true)
                 .build()
                 .let { notificationManager.notify(NOTIFY_ID, it) }
-        super.onPause()
+        super.onStop()
     }
 
     override fun onResume() {
@@ -135,7 +182,7 @@ class SetupActivity : FragmentActivity() {
         override fun createFragment(position: Int): Fragment =
             SetupFragment().apply {
                 arguments = Bundle().apply {
-                    putSerializable(SetupFragment.PAGE, SetupPage.valueOf(position))
+                    putSerializable(SetupFragment.PAGE, SetupPage.entries[position])
                 }
             }
     }
@@ -144,6 +191,6 @@ class SetupActivity : FragmentActivity() {
         private var shown = false
         private const val CHANNEL_ID = "setup"
         private const val NOTIFY_ID = 233
-        fun shouldShowUp() = !shown && SetupPage.hasUndonePage()
+        fun shouldShowUp() = !shown && SetupPage.firstRequiredPage() != null
     }
 }

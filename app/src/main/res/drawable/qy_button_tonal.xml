@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="@color/qy_accent_veil_strong">
+    <item>
+        <shape>
+            <solid android:color="@color/qy_tint" />
+            <corners android:radius="26dp" />
+        </shape>
+    </item>
+</ripple>

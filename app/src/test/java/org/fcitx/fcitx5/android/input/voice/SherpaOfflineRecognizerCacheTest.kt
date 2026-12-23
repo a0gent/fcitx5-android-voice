@@ -29,12 +29,12 @@ class SherpaOfflineRecognizerCacheTest {
     }
 
     @Test
-    fun `model switch releases an idle recognizer`() {
+    fun `explicit release frees an idle recognizer`() {
         val released = mutableListOf<Any>()
         val cache = SherpaRecognizerCache<Any>({ released.add(it) })
         val first = Any()
         cache.prewarm(senseVoice) { first }
-        cache.prewarm(LocalVoiceModelOption.Zipformer, ::Any)
+        cache.release(senseVoice)
         assertEquals(listOf(first), released)
     }
 
@@ -57,7 +57,7 @@ class SherpaOfflineRecognizerCacheTest {
     }
 
     @Test
-    fun `selected sherpa recognizer stays cached until the local model changes`() {
+    fun `selected recognizer stays cached until eviction`() {
         val released = mutableListOf<Any>()
         val cache = SherpaRecognizerCache<Any>({ released.add(it) })
         val recognizer = Any()
@@ -66,7 +66,7 @@ class SherpaOfflineRecognizerCacheTest {
         cache.acquire(senseVoice, keepReady) { error("unexpected reload") }.use {
             assertSame(recognizer, it.recognizer)
         }
-        cache.releaseExcept(LocalVoiceModelOption.Zipformer)
+        cache.releaseExcept(null)
         assertEquals(listOf(recognizer), released)
     }
 
